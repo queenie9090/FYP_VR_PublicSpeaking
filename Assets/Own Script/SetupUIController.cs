@@ -56,27 +56,27 @@ public class SetupUIController : MonoBehaviour
     {
         { "Hall", new List<string> {
             "Pitching a Mental Health App",
-            "Presenting a Smart Parking System",
-            "Explaining an App Launch Delay",
+            "Smart Parking System Proposal",
+            "App Launch Delay Update",
             "How Sleep Affects Memory"
         } },
         { "Interview", new List<string> {
             "Junior Web Developer Interview",
             "Handling a Late Teammate",
             "Why I Deserve This Scholarship",
-            "Negotiating a 15% Salary Raise"
+            "Salary Expectation Discussion"
         } },
         { "Classroom", new List<string> {
             "Explaining Cloud Storage",
             "Final Project Guidelines",
-            "Giving Feedback on Group Slides",
-            "Answering Questions on Exam Scope"
+            "Classes & Objects Basics",
+            "Final Exam Scope & Format"
         } },
         { "Cafeteria", new List<string> {
-            "Convincing a Friend to Visit Langkawi",
-            "Apologizing for a Missed Meeting",
-            "Asking for Internship Advice",
-            "Inviting a Classmate to a Hackathon"
+            "Langkawi Weekend Trip Plan",
+            "Rescheduling a Missed Study Session",
+            "Favorite Video Games & Gaming Setup",
+            "Weekend Movie Hangout"
         } }
     };
 
