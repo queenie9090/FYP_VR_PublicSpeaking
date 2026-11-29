@@ -98,6 +98,14 @@ public class SpeechInteractionController : MonoBehaviour
 
             if (wavBytes == null || wavBytes.Length == 0)
             {
+                if (attempt < maxAttempts)
+                {
+                    Debug.LogWarning($"[SpeechInteractionController] Capture failed on attempt {attempt}; reopening the microphone.");
+                    audioRecorder.StopRecording();
+                    if (uiManager != null) uiManager.SetStatus("Microphone interrupted. Trying again...");
+                    yield return new WaitForSecondsRealtime(retryPauseSeconds);
+                    continue;
+                }
                 LastCaptureError = "Microphone unavailable. Check the microphone connection.";
                 if (uiManager != null)
                     uiManager.SetStatus("Microphone unavailable. Check the microphone and restart the session.");
