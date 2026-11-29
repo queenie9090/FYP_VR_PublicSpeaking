@@ -288,16 +288,7 @@ public class InteractionManager : MonoBehaviour
             if (countdownTickClip != null && sfxAudioSource != null)
                 sfxAudioSource.PlayOneShot(countdownTickClip);
 
-            if (i == totalSeconds && audioRecorder != null)
-            {
-                float nextTick = Time.time + 1f;
-                yield return audioRecorder.PrepareSessionCapture();
-                while (Time.time < nextTick) yield return null;
-            }
-            else
-            {
-                yield return new WaitForSeconds(1.0f);
-            }
+            yield return new WaitForSeconds(1.0f);
         }
 
         if (countdownTimerPanel != null)
