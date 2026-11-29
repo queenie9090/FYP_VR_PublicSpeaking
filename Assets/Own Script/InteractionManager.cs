@@ -75,6 +75,8 @@ public class InteractionManager : MonoBehaviour
 
     private int totalFillerWordsDetected = 0;
     private bool leaveAfterSessionEnds = false;
+    private WarningPanelManager sessionHandoffPanel;
+    private const float SessionHandoffSeconds = 3f;
     private string sessionCompletionStatus = "Completed";
     private Coroutine initiationCoroutine;
     private Coroutine activeSpeechLoopCoroutine;
@@ -94,18 +96,6 @@ public class InteractionManager : MonoBehaviour
 
     private void Start()
     {
-        string sceneName = SceneManager.GetActiveScene().name;
-        if (sceneName == "Hall" || sceneName == "Classroom" ||
-            sceneName == "Cafeteria" || sceneName == "Interview")
-        {
-            if (UserSession.HasEnteredTutorialScene)
-            {
-                GameObject vrOpenPanel = GameObject.Find("VROpenPanel");
-                if (vrOpenPanel != null) vrOpenPanel.SetActive(false);
-                else Debug.LogWarning("[InteractionManager] VROpenPanel was not found in " + sceneName);
-            }
-        }
-
         if (exitSessionPanel != null)
         {
             var cue = exitSessionPanel.GetComponent<ExitConfirmationCue>();
@@ -298,7 +288,16 @@ public class InteractionManager : MonoBehaviour
             if (countdownTickClip != null && sfxAudioSource != null)
                 sfxAudioSource.PlayOneShot(countdownTickClip);
 
-            yield return new WaitForSeconds(1.0f);
+            if (i == totalSeconds && audioRecorder != null)
+            {
+                float nextTick = Time.time + 1f;
+                yield return audioRecorder.PrepareSessionCapture();
+                while (Time.time < nextTick) yield return null;
+            }
+            else
+            {
+                yield return new WaitForSeconds(1.0f);
+            }
         }
 
         if (countdownTimerPanel != null)
@@ -681,6 +680,7 @@ public class InteractionManager : MonoBehaviour
         }
 
         if (!sessionSaveFailed) sessionSaveOwner = UserSession.CurrentUserId;
+        else if (leaveAfterSessionEnds) ShowSessionExitPreparation();
         isSavingSession = true;
         SetNPCBodyActivity(NPCBodyActivity.IDLE);
 
@@ -700,6 +700,7 @@ public class InteractionManager : MonoBehaviour
                 if (this == null) return;
                 isSavingSession = false;
                 sessionSaveFailed = true;
+                if (sessionHandoffPanel != null) sessionHandoffPanel.HideSessionHandoff();
                 if (uiManager != null) uiManager.SetStatus("Save failed. Results retained; exit again to retry.");
                 if (exitSessionPanel != null) exitSessionPanel.SetActive(true);
             },
@@ -855,15 +856,16 @@ public class InteractionManager : MonoBehaviour
     }
 
     /// <summary>
-    /// "Exit Session" Button: Immediately transitions back to the Dashboard.
+    /// "Exit Session" Button: Finishes the session and hands off to the dashboard.
     /// </summary>
     public void ExitSession()
     {
         if (isExiting) return;
         leaveAfterSessionEnds = true;
+        if (sessionSaveFailed) { CalculateAndSaveResults(); return; }
+        ShowSessionExitPreparation();
         // The existing completion callback will navigate after preparation finishes.
         if (isSavingSession) return;
-        if (sessionSaveFailed) { CalculateAndSaveResults(); return; }
         CloseSession();
     }
 
@@ -954,6 +956,7 @@ public class InteractionManager : MonoBehaviour
         }
 
         isExiting = true;
+        if (exitSessionPanel != null) exitSessionPanel.SetActive(false);
         StartCoroutine(ExecuteSceneTransitionRoutine());
     }
 
@@ -966,7 +969,26 @@ public class InteractionManager : MonoBehaviour
         }
         isSessionActive = false;
 
+        if (ShowSessionExitHandoff("<b>Session ended</b>\n<size=80%>You can take off your headset now.\nContinue on the PC.</size>"))
+            yield return new WaitForSecondsRealtime(SessionHandoffSeconds);
+
         yield return transitionController.ExecuteSceneTransitionRoutine(activeConfig, uiManager);
+    }
+
+    private void ShowSessionExitPreparation()
+    {
+        if (exitSessionPanel != null) exitSessionPanel.SetActive(false);
+        ShowSessionExitHandoff("<b>Session ended</b>\nPreparing your results...");
+    }
+
+    private bool ShowSessionExitHandoff(string message)
+    {
+        if (UserSession.IsRunningTutorial || SceneManager.GetActiveScene().name == "TutorialScene" ||
+            activeConfig?.scenario == "TutorialScene") return false;
+
+        if (sessionHandoffPanel == null)
+            sessionHandoffPanel = FindFirstObjectByType<WarningPanelManager>();
+        return sessionHandoffPanel != null && sessionHandoffPanel.ShowSessionHandoff(message);
     }
 
     private static string SafeAudienceEmotion(NPCEmotionController audience)
