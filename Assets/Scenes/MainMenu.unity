@@ -8848,7 +8848,7 @@ MonoBehaviour:
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: d040be7a0b14b8d43b36169ab23276f6, type: 3}
   m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::PreGameUIManager
+  m_EditorClassIdentifier: Assembly-CSharp::SetupUIController
   configurationPanel: {fileID: 1524314140}
   tutorialModalPanel: {fileID: 572628270}
   validationErrorText: {fileID: 1838811521}
@@ -15618,9 +15618,9 @@ MonoBehaviour:
           m_StringArgument: 
           m_BoolArgument: 0
         m_CallState: 2
-      - m_Target: {fileID: 357952724}
-        m_TargetAssemblyTypeName: AppSystemManager, Assembly-CSharp
-        m_MethodName: QuitApplication
+      - m_Target: {fileID: 362763785}
+        m_TargetAssemblyTypeName: SetupUIController, Assembly-CSharp
+        m_MethodName: OnClickQuitApplication
         m_Mode: 1
         m_Arguments:
           m_ObjectArgument: {fileID: 0}
@@ -30418,9 +30418,9 @@ MonoBehaviour:
           m_StringArgument: 
           m_BoolArgument: 0
         m_CallState: 2
-      - m_Target: {fileID: 357952724}
-        m_TargetAssemblyTypeName: AppSystemManager, Assembly-CSharp
-        m_MethodName: QuitApplication
+      - m_Target: {fileID: 362763785}
+        m_TargetAssemblyTypeName: SetupUIController, Assembly-CSharp
+        m_MethodName: OnClickQuitApplication
         m_Mode: 1
         m_Arguments:
           m_ObjectArgument: {fileID: 0}

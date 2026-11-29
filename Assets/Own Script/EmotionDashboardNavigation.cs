@@ -10,6 +10,7 @@ public class EmotionDashboardNavigation : MonoBehaviour
 
     public void BackToPerformanceDashboard()
     {
+        UserSession.CurrentSessionData = UserSession.EmotionDashboardSession;
         SceneManager.LoadScene(performanceDashboardScene);
     }
 
