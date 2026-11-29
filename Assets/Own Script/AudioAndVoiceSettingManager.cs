@@ -33,6 +33,8 @@ public class AudioAndVoiceSettingsManager : MonoBehaviour
     private AudioClip micTestClip;
     private string currentMicDevice;
     private bool isTestingMic = false;
+    private bool initialized;
+    private string[] displayedMicDevices = System.Array.Empty<string>();
     private readonly float[] micTestSamples = new float[128];
 
     private void Start()
@@ -40,6 +42,12 @@ public class AudioAndVoiceSettingsManager : MonoBehaviour
         InitializeMicrophoneDropdown();
         LoadSavedSettings();
         RegisterListeners();
+        initialized = true;
+    }
+
+    private void OnEnable()
+    {
+        if (initialized) InitializeMicrophoneDropdown();
     }
 
     private void Update()
@@ -60,35 +68,10 @@ public class AudioAndVoiceSettingsManager : MonoBehaviour
     {
         if (microphoneDropdown == null) return;
 
-        microphoneDropdown.ClearOptions();
-        List<string> options = new List<string>();
-
-        string[] devices = Microphone.devices;
-        if (devices.Length == 0)
-        {
-            options.Add("No Microphone Detected");
-            microphoneDropdown.AddOptions(options);
-            microphoneDropdown.interactable = false;
-            return;
-        }
-
-        int savedIndex = 0;
-        string savedMic = GetSavedMicrophone();
-
-        for (int i = 0; i < devices.Length; i++)
-        {
-            options.Add(devices[i]);
-            if (devices[i] == savedMic)
-            {
-                savedIndex = i;
-            }
-        }
-
-        microphoneDropdown.AddOptions(options);
-        microphoneDropdown.value = savedIndex;
-        microphoneDropdown.RefreshShownValue();
-
-        currentMicDevice = devices[savedIndex];
+        displayedMicDevices = Microphone.devices ?? System.Array.Empty<string>();
+        int selectedIndex = ResolveMicrophoneIndex(displayedMicDevices, GetSavedMicrophone());
+        currentMicDevice = selectedIndex >= 0 ? displayedMicDevices[selectedIndex] : null;
+        PopulateMicrophoneDropdown(microphoneDropdown, displayedMicDevices, selectedIndex);
     }
 
     private void ToggleMicTest()
@@ -99,6 +82,7 @@ public class AudioAndVoiceSettingsManager : MonoBehaviour
         }
         else
         {
+            InitializeMicrophoneDropdown();
             StartMicTest();
         }
     }
@@ -109,11 +93,18 @@ public class AudioAndVoiceSettingsManager : MonoBehaviour
 
         if (Microphone.IsRecording(currentMicDevice))
         {
-            Microphone.End(currentMicDevice);
+            Debug.LogWarning("[Audio Settings] Microphone is already in use; cannot start the settings test.");
+            return;
         }
 
+        Debug.Log($"[Audio Settings] Starting microphone test: '{currentMicDevice}'");
         micTestClip = Microphone.Start(currentMicDevice, true, 1, 44100);
-        isTestingMic = true;
+        isTestingMic = micTestClip != null;
+        if (!isTestingMic)
+        {
+            Debug.LogWarning("[Audio Settings] Could not start microphone test.");
+            return;
+        }
 
         if (testMicButtonText != null)
             testMicButtonText.text = "Stop Test";
@@ -121,12 +112,14 @@ public class AudioAndVoiceSettingsManager : MonoBehaviour
 
     private void StopMicTest()
     {
-        if (!string.IsNullOrEmpty(currentMicDevice) && Microphone.IsRecording(currentMicDevice))
+        if (isTestingMic && !string.IsNullOrEmpty(currentMicDevice) && Microphone.IsRecording(currentMicDevice))
         {
             Microphone.End(currentMicDevice);
         }
 
         isTestingMic = false;
+        if (micTestClip != null) Destroy(micTestClip);
+        micTestClip = null;
 
         if (liveInputMeterFill != null)
             liveInputMeterFill.fillAmount = 0f;
@@ -189,12 +182,15 @@ public class AudioAndVoiceSettingsManager : MonoBehaviour
         if (microphoneDropdown != null)
             microphoneDropdown.onValueChanged.AddListener((index) =>
             {
-                if (index >= 0 && index < Microphone.devices.Length)
+                if (index >= 0 && index < displayedMicDevices.Length)
                 {
+                    bool restartTest = isTestingMic;
                     StopMicTest();
-                    currentMicDevice = Microphone.devices[index];
+                    currentMicDevice = displayedMicDevices[index];
                     PlayerPrefs.SetString(KEY_MIC_NAME, currentMicDevice);
                     PlayerPrefs.Save();
+                    Debug.Log($"[Audio Settings] User selected microphone: '{currentMicDevice}'");
+                    if (restartTest) StartMicTest();
                 }
             });
 
@@ -257,11 +253,44 @@ public class AudioAndVoiceSettingsManager : MonoBehaviour
 
     public static string GetActiveMicrophoneDevice()
     {
-        string[] devices = Microphone.devices;
-        string saved = GetSavedMicrophone();
-        foreach (string device in devices)
-            if (string.Equals(device, saved, System.StringComparison.OrdinalIgnoreCase)) return device;
-        return devices.Length > 0 ? devices[0] : "";
+        string[] devices = Microphone.devices ?? System.Array.Empty<string>();
+        int selectedIndex = ResolveMicrophoneIndex(devices, GetSavedMicrophone());
+        return selectedIndex >= 0 ? devices[selectedIndex] : "";
+    }
+
+    internal static int ResolveMicrophoneIndex(string[] devices, string preferredDevice)
+    {
+        int fallbackIndex = -1;
+        for (int i = 0; i < devices.Length; i++)
+        {
+            string device = devices[i];
+            if (string.Equals(device, preferredDevice, System.StringComparison.OrdinalIgnoreCase))
+                return i;
+
+            // Steam's virtual input is available only as an explicit choice.
+            if (fallbackIndex < 0 &&
+                device.IndexOf("Steam Streaming Microphone", System.StringComparison.OrdinalIgnoreCase) < 0)
+            {
+                fallbackIndex = i;
+            }
+        }
+
+        return fallbackIndex;
+    }
+
+    internal static void PopulateMicrophoneDropdown(TMP_Dropdown dropdown, string[] devices, int selectedIndex)
+    {
+        var options = new List<string>(devices);
+        if (selectedIndex < 0)
+        {
+            selectedIndex = options.Count;
+            options.Add(devices.Length == 0 ? "No Microphone Detected" : "Select a Microphone");
+        }
+
+        dropdown.ClearOptions();
+        dropdown.AddOptions(options);
+        dropdown.SetValueWithoutNotify(selectedIndex);
+        dropdown.interactable = devices.Length > 0;
     }
 }
 
