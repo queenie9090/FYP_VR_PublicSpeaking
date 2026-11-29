@@ -239,10 +239,13 @@ public class EmotionDashboardUIController : MonoBehaviour
         classroomBreakdown = string.Equals(scene?.Trim(), "Classroom", StringComparison.OrdinalIgnoreCase);
         string[] roster = hall ? new[] { "Judge", "Audience Member A", "Audience Member B" } :
             classroomBreakdown
-                ? new[] { "Amy", "Jack" } : Array.Empty<string>();
+                ? new[] { "Amy" } : Array.Empty<string>();
         // Earlier Hall sessions saved the Judge under the prefab persona name.
         hallBreakdown = hall;
-        npcNames = roster.Concat(sessionHistory.Select(NpcName)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var recordedNames = sessionHistory.Select(NpcName);
+        if (classroomBreakdown)
+            recordedNames = recordedNames.Where(name => !string.Equals(name, "Jack", StringComparison.OrdinalIgnoreCase));
+        npcNames = roster.Concat(recordedNames).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         breakdown.ClearOptions();
         breakdown.AddOptions(npcNames.Count == 0 ? new List<string> { "No NPC data" } :
             npcNames.Select(n => n.Length == 0 ? "Unidentified NPC" : n).ToList());
