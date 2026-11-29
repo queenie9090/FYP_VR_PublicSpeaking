@@ -69,14 +69,8 @@ public class AudioRecorder : MonoBehaviour
         if (micDropdown == null) return;
 
         micDropdown.onValueChanged.RemoveListener(OnMicDropdownChanged);
-        int expectedValue = selectedIndex >= 0 ? selectedIndex : devices.Length;
-        int expectedCount = devices.Length + (selectedIndex < 0 ? 1 : 0);
-        if (micDropdown.value != expectedValue || micDropdown.options.Count != expectedCount ||
-            !devices.AsSpan().SequenceEqual(displayedMicDevices))
-        {
-            displayedMicDevices = devices;
-            AudioAndVoiceSettingsManager.PopulateMicrophoneDropdown(micDropdown, devices, selectedIndex);
-        }
+        displayedMicDevices = devices;
+        AudioAndVoiceSettingsManager.PopulateMicrophoneDropdown(micDropdown, devices, selectedIndex);
         micDropdown.onValueChanged.AddListener(OnMicDropdownChanged);
     }
 
