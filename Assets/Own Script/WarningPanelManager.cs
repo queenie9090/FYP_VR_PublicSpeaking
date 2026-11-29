@@ -26,6 +26,7 @@ public class WarningPanelManager : MonoBehaviour
     [Header("Audio Feedback")]
     [SerializeField] private AudioSource sfxAudioSource;
     [SerializeField] private AudioClip warningSFX;
+    [SerializeField] private AudioClip sessionHandoffNotificationClip;
 
     private Coroutine activeWarningCoroutine;
     private RectTransform warningCanvasRect;
@@ -36,6 +37,8 @@ public class WarningPanelManager : MonoBehaviour
     private readonly Vector3[] layoutCorners = new Vector3[4];
     private Button recoveryButton;
     private bool recoveryVisible;
+    private bool sessionHandoffVisible;
+    private Coroutine sessionHandoffNotification;
     private bool originalInteractable;
     private bool originalBlocksRaycasts;
     private Vector2 originalTextPosition;
@@ -65,7 +68,7 @@ public class WarningPanelManager : MonoBehaviour
     public void ShowWarning(string message, RectTransform retryControl, RectTransform exitControl)
     {
 
-        if (recoveryVisible) return;
+        if (recoveryVisible || sessionHandoffVisible) return;
         Debug.Log($"ShowWarning called. canvas={warningCanvas != null}, group={warningCanvasGroup != null}, text={warningText != null}");
         if (warningCanvas == null || warningCanvasGroup == null || warningText == null) return;
 
@@ -258,6 +261,57 @@ public class WarningPanelManager : MonoBehaviour
             warningCanvasGroup.blocksRaycasts = originalBlocksRaycasts;
         }
         if (warningTextRect != null) warningTextRect.anchoredPosition = originalTextPosition;
+    }
+
+    internal bool ShowSessionHandoff(string message, bool notify)
+    {
+        if (warningCanvas == null || warningCanvasGroup == null || warningText == null || playerCamera == null)
+            return false;
+
+        DismissRecovery();
+        if (activeWarningCoroutine != null)
+        {
+            StopCoroutine(activeWarningCoroutine);
+            activeWarningCoroutine = null;
+        }
+        if (!sessionHandoffVisible)
+        {
+            originalInteractable = warningCanvasGroup.interactable;
+            originalBlocksRaycasts = warningCanvasGroup.blocksRaycasts;
+            sessionHandoffVisible = true;
+        }
+
+        warningText.text = $"<color=#F2F7FF>{message}</color>";
+        ResizeForMessage(warningText.text);
+        Vector3 handoffPosition = playerCamera.position +
+            (playerCamera.forward + playerCamera.up * 0.16f) * spawnDistance;
+        warningCanvas.transform.SetPositionAndRotation(handoffPosition, playerCamera.rotation);
+        warningCanvasGroup.interactable = false;
+        warningCanvasGroup.blocksRaycasts = false;
+        warningCanvasGroup.alpha = 1f;
+        warningCanvas.enabled = true;
+        if (notify && sessionHandoffNotification == null && sfxAudioSource != null && sessionHandoffNotificationClip != null)
+            sessionHandoffNotification = StartCoroutine(PlaySessionHandoffNotification());
+        return true;
+    }
+
+    private IEnumerator PlaySessionHandoffNotification()
+    {
+        yield return null; // The take-off message renders before the cue begins.
+        if (warningCanvas.isActiveAndEnabled && sfxAudioSource != null)
+            sfxAudioSource.PlayOneShot(sessionHandoffNotificationClip);
+    }
+
+    internal void HideSessionHandoff()
+    {
+        if (!sessionHandoffVisible) return;
+        sessionHandoffVisible = false;
+        if (sessionHandoffNotification != null) StopCoroutine(sessionHandoffNotification);
+        sessionHandoffNotification = null;
+        warningCanvas.enabled = false;
+        warningCanvasGroup.alpha = 0f;
+        warningCanvasGroup.interactable = originalInteractable;
+        warningCanvasGroup.blocksRaycasts = originalBlocksRaycasts;
     }
 
     private IEnumerator FadeInOutRoutine()
