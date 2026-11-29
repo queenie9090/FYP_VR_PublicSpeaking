@@ -8852,6 +8852,8 @@ MonoBehaviour:
   configurationPanel: {fileID: 1524314140}
   tutorialModalPanel: {fileID: 572628270}
   wearHeadsetPanel: {fileID: 2147004010}
+  wearHeadsetSfxSource: {fileID: 1677590602}
+  wearHeadsetNotification: {fileID: 8300000, guid: fe7bb8de157ed0544a6407c350dc7463, type: 3}
   validationErrorText: {fileID: 1838811521}
   scenarioCardUI: {fileID: 1135674115}
   scenarioDropdown: {fileID: 317000377}

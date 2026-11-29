@@ -347,7 +347,7 @@ public class InteractionManager : MonoBehaviour
         if (hintUIController != null)
         {
             hintUIController.SyncInputModeFromUserSession();
-            hintUIController.SetDialogueState(true, "Press Y/B or raise your index finger to request a dialogue hint.");
+            hintUIController.SetDialogueState(true);
         }
 
         SetEmotionPanelsVisible(true);
@@ -969,7 +969,7 @@ public class InteractionManager : MonoBehaviour
         }
         isSessionActive = false;
 
-        if (ShowSessionExitHandoff("<b>Session ended</b>\n<size=80%>You can take off your headset now.\nContinue on the PC.</size>"))
+        if (ShowSessionExitHandoff("<b>Session ended</b>\n<size=80%>You can take off your headset now.\nContinue on the PC.</size>", notify: true))
             yield return new WaitForSecondsRealtime(SessionHandoffSeconds);
 
         yield return transitionController.ExecuteSceneTransitionRoutine(activeConfig, uiManager);
@@ -981,14 +981,14 @@ public class InteractionManager : MonoBehaviour
         ShowSessionExitHandoff("<b>Session ended</b>\nPreparing your results...");
     }
 
-    private bool ShowSessionExitHandoff(string message)
+    private bool ShowSessionExitHandoff(string message, bool notify = false)
     {
         if (UserSession.IsRunningTutorial || SceneManager.GetActiveScene().name == "TutorialScene" ||
             activeConfig?.scenario == "TutorialScene") return false;
 
         if (sessionHandoffPanel == null)
             sessionHandoffPanel = FindFirstObjectByType<WarningPanelManager>();
-        return sessionHandoffPanel != null && sessionHandoffPanel.ShowSessionHandoff(message);
+        return sessionHandoffPanel != null && sessionHandoffPanel.ShowSessionHandoff(message, notify);
     }
 
     private static string SafeAudienceEmotion(NPCEmotionController audience)

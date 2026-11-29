@@ -12,6 +12,8 @@ public class SetupUIController : MonoBehaviour
     [SerializeField] private GameObject configurationPanel;
     [SerializeField] private GameObject tutorialModalPanel;
     [SerializeField] private GameObject wearHeadsetPanel;
+    [SerializeField] private AudioSource wearHeadsetSfxSource;
+    [SerializeField] private AudioClip wearHeadsetNotification;
     [SerializeField] private TMP_Text validationErrorText;
 
     [Header("Informational Card Display")]
@@ -396,7 +398,11 @@ public class SetupUIController : MonoBehaviour
         {
             EventSystem.current?.SetSelectedGameObject(null);
             wearHeadsetPanel.SetActive(true);
-            yield return new WaitForSecondsRealtime(WearHeadsetPromptSeconds);
+            double promptEnd = Time.realtimeSinceStartupAsDouble + WearHeadsetPromptSeconds;
+            yield return null; // Let the first visible frame render before playing the notification.
+            if (wearHeadsetPanel.activeInHierarchy && wearHeadsetSfxSource != null && wearHeadsetNotification != null)
+                wearHeadsetSfxSource.PlayOneShot(wearHeadsetNotification);
+            while (Time.realtimeSinceStartupAsDouble < promptEnd) yield return null;
         }
 
         yield return VRSceneLoader.EnableVROnDemandAndLoad(targetScene);

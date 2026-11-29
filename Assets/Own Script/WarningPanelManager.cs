@@ -26,6 +26,7 @@ public class WarningPanelManager : MonoBehaviour
     [Header("Audio Feedback")]
     [SerializeField] private AudioSource sfxAudioSource;
     [SerializeField] private AudioClip warningSFX;
+    [SerializeField] private AudioClip sessionHandoffNotificationClip;
 
     private Coroutine activeWarningCoroutine;
     private RectTransform warningCanvasRect;
@@ -37,6 +38,7 @@ public class WarningPanelManager : MonoBehaviour
     private Button recoveryButton;
     private bool recoveryVisible;
     private bool sessionHandoffVisible;
+    private Coroutine sessionHandoffNotification;
     private bool originalInteractable;
     private bool originalBlocksRaycasts;
     private Vector2 originalTextPosition;
@@ -261,7 +263,7 @@ public class WarningPanelManager : MonoBehaviour
         if (warningTextRect != null) warningTextRect.anchoredPosition = originalTextPosition;
     }
 
-    internal bool ShowSessionHandoff(string message)
+    internal bool ShowSessionHandoff(string message, bool notify)
     {
         if (warningCanvas == null || warningCanvasGroup == null || warningText == null || playerCamera == null)
             return false;
@@ -288,13 +290,24 @@ public class WarningPanelManager : MonoBehaviour
         warningCanvasGroup.blocksRaycasts = false;
         warningCanvasGroup.alpha = 1f;
         warningCanvas.enabled = true;
+        if (notify && sessionHandoffNotification == null && sfxAudioSource != null && sessionHandoffNotificationClip != null)
+            sessionHandoffNotification = StartCoroutine(PlaySessionHandoffNotification());
         return true;
+    }
+
+    private IEnumerator PlaySessionHandoffNotification()
+    {
+        yield return null; // The take-off message renders before the cue begins.
+        if (warningCanvas.isActiveAndEnabled && sfxAudioSource != null)
+            sfxAudioSource.PlayOneShot(sessionHandoffNotificationClip);
     }
 
     internal void HideSessionHandoff()
     {
         if (!sessionHandoffVisible) return;
         sessionHandoffVisible = false;
+        if (sessionHandoffNotification != null) StopCoroutine(sessionHandoffNotification);
+        sessionHandoffNotification = null;
         warningCanvas.enabled = false;
         warningCanvasGroup.alpha = 0f;
         warningCanvasGroup.interactable = originalInteractable;

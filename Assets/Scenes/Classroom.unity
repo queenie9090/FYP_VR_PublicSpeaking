@@ -33018,6 +33018,7 @@ MonoBehaviour:
   fadeSpeed: 4
   sfxAudioSource: {fileID: 1655722155}
   warningSFX: {fileID: 8300000, guid: d35d1b1fb30f3ce4ca9faaeb5228795b, type: 3}
+  sessionHandoffNotificationClip: {fileID: 8300000, guid: fe7bb8de157ed0544a6407c350dc7463, type: 3}
 --- !u!4 &1181815173 stripped
 Transform:
   m_CorrespondingSourceObject: {fileID: 1211977260535002842, guid: 0598faac6c7f62f4f92b2f771f20ca2d, type: 3}

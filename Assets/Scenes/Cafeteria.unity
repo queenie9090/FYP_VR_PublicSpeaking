@@ -30803,6 +30803,7 @@ MonoBehaviour:
   fadeSpeed: 4
   sfxAudioSource: {fileID: 610498018}
   warningSFX: {fileID: 8300000, guid: d35d1b1fb30f3ce4ca9faaeb5228795b, type: 3}
+  sessionHandoffNotificationClip: {fileID: 8300000, guid: fe7bb8de157ed0544a6407c350dc7463, type: 3}
 --- !u!1 &1705303026
 GameObject:
   m_ObjectHideFlags: 0
