@@ -48,6 +48,7 @@ public class PCDashboardController : MonoBehaviour
 
     [Header("AI Feedback & Conversation Log")]
     [SerializeField] private TMP_Text aiFeedbackText;
+    [SerializeField] private ScrollRect aiFeedbackScrollRect;
     [SerializeField] private TMP_Text conversationLogText;
 
     [Header("Scroll View Container")]
@@ -256,7 +257,14 @@ public class PCDashboardController : MonoBehaviour
         // 8. Dialogue Log
         PopulateConversationLog(data.dialogue_turn);
 
-        // 9. Layout Rebuild
+        // Measure the wrapped summary against the viewport before setting its starting position.
+        if (aiFeedbackScrollRect != null)
+        {
+            RefreshScrollViewLayout((RectTransform)aiFeedbackScrollRect.transform);
+            aiFeedbackScrollRect.StopMovement();
+            aiFeedbackScrollRect.verticalNormalizedPosition = 1f;
+        }
+
         RefreshScrollViewLayout(dashboardContentTransform);
     }
 
