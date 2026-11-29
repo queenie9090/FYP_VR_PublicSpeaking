@@ -1,3 +1,4 @@
+using System;
 using UnityEngine;
 
 public static class SavWav
@@ -32,13 +33,18 @@ public static class SavWav
     internal static float[] ReadSamples(AudioClip clip, int startFrame, int frameCount)
     {
         float[] samples = new float[checked(frameCount * clip.channels)];
-        if (!VoiceMicTrace.ReadClip(clip, samples, startFrame))
-            throw new System.InvalidOperationException("Unable to read recorded microphone audio.");
+        ReadSamples(clip, startFrame, samples);
         return samples;
     }
 
+    internal static void ReadSamples(AudioClip clip, int startFrame, Span<float> samples)
+    {
+        if (!VoiceMicTrace.ReadClip(clip, samples, startFrame))
+            throw new InvalidOperationException("Unable to read recorded microphone audio.");
+    }
+
     // This method only accesses managed data and can run on a worker thread.
-    internal static byte[] EncodePcm16(float[] samples, int channels, int frequency)
+    internal static byte[] EncodePcm16(ReadOnlySpan<float> samples, int channels, int frequency)
     {
         int dataSize = checked(samples.Length * 2);
         byte[] wav = new byte[checked(HeaderSize + dataSize)];

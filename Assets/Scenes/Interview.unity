@@ -21510,7 +21510,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!114 &1814271076
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -22613,6 +22613,7 @@ MonoBehaviour:
   fadeSpeed: 4
   sfxAudioSource: {fileID: 2072756188}
   warningSFX: {fileID: 8300000, guid: d35d1b1fb30f3ce4ca9faaeb5228795b, type: 3}
+  sessionHandoffNotificationClip: {fileID: 8300000, guid: fe7bb8de157ed0544a6407c350dc7463, type: 3}
 --- !u!4 &1929167565
 Transform:
   m_ObjectHideFlags: 0

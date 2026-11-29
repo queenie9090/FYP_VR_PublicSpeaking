@@ -178,8 +178,11 @@ HALL AUDIENCE REACTIONS
             }
         }
 
+        string noTranscriptContext = string.IsNullOrEmpty(conversationContext)
+            ? "The participant speaks first and no turns have been transcribed. Use the scenario, topic, role, and objective above to suggest an opening the participant can say now."
+            : "No current participant transcript available. Rely on the latest NPC response or question as primary context.";
         string transcriptContext = string.IsNullOrEmpty(userTranscript)
-            ? "No current participant transcript available. Rely on the latest NPC response or question as primary context."
+            ? noTranscriptContext
             : $"Current Participant Transcript: \"{userTranscript}\"";
 
         return $@"

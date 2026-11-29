@@ -1,4 +1,6 @@
+using System.Collections;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.UI;
 using TMPro;
 using UnityEngine.SceneManagement;
@@ -9,6 +11,9 @@ public class SetupUIController : MonoBehaviour
     [Header("UI Panel References")]
     [SerializeField] private GameObject configurationPanel;
     [SerializeField] private GameObject tutorialModalPanel;
+    [SerializeField] private GameObject wearHeadsetPanel;
+    [SerializeField] private AudioSource wearHeadsetSfxSource;
+    [SerializeField] private AudioClip wearHeadsetNotification;
     [SerializeField] private TMP_Text validationErrorText;
 
     [Header("Informational Card Display")]
@@ -49,6 +54,8 @@ public class SetupUIController : MonoBehaviour
 #endif
 
     private const string NeverShowTutorialKey = "Tutorial_NeverShowAgain";
+    private const float WearHeadsetPromptSeconds = 3f;
+    private bool isStartingVr;
 
     private bool isCustomTopicMode = false;
 
@@ -283,6 +290,8 @@ public class SetupUIController : MonoBehaviour
     // Called when the user clicks "Confirm Scenario" / "Start Session"
     public void OnConfirmConfiguration()
     {
+        if (isStartingVr) return;
+
         string scenario = SelectedOption(scenarioDropdown);
         string currentTopic = isCustomTopicMode ? activityInput != null ? activityInput.text : null : SelectedOption(topicDropdown);
         string difficulty = SelectedOption(difficultyDropdown);
@@ -344,6 +353,8 @@ public class SetupUIController : MonoBehaviour
     // Called when user clicks "YES" in Tutorial Modal
     public void OnSelectStartTutorial()
     {
+        if (isStartingVr) return;
+
         SaveTutorialPreference();
 
         // Ensure InputMode is captured even when launching directly into the Tutorial
@@ -359,12 +370,14 @@ public class SetupUIController : MonoBehaviour
 #if UNITY_EDITOR
         ConfigureEditorSimulator("TutorialScene");
 #endif
-        StartCoroutine(VRSceneLoader.EnableVROnDemandAndLoad("TutorialScene"));
+        StartCoroutine(LaunchVrWithPrompt("TutorialScene"));
     }
 
     // Called when user clicks "NO / SKIP" in Tutorial Modal
     public void StartMainScenario()
     {
+        if (isStartingVr) return;
+
         SaveTutorialPreference();
 
         UserSession.IsRunningTutorial = false;
@@ -375,7 +388,35 @@ public class SetupUIController : MonoBehaviour
         ConfigureEditorSimulator(targetScene);
 #endif
         Debug.Log($"[Flow] Skipping Tutorial. Loading target scene: {targetScene}");
-        StartCoroutine(VRSceneLoader.EnableVROnDemandAndLoad(targetScene));
+        StartCoroutine(LaunchVrWithPrompt(targetScene));
+    }
+
+    private IEnumerator LaunchVrWithPrompt(string targetScene)
+    {
+        isStartingVr = true;
+        if (wearHeadsetPanel != null)
+        {
+            EventSystem.current?.SetSelectedGameObject(null);
+            wearHeadsetPanel.SetActive(true);
+            double promptEnd = Time.realtimeSinceStartupAsDouble + WearHeadsetPromptSeconds;
+            yield return null; // Let the first visible frame render before playing the notification.
+            if (wearHeadsetPanel.activeInHierarchy && wearHeadsetSfxSource != null && wearHeadsetNotification != null)
+                wearHeadsetSfxSource.PlayOneShot(wearHeadsetNotification);
+            while (Time.realtimeSinceStartupAsDouble < promptEnd) yield return null;
+        }
+
+        yield return VRSceneLoader.EnableVROnDemandAndLoad(targetScene);
+
+        // This controller is unloaded on success. If the loader returns here, let the player retry.
+        isStartingVr = false;
+        UserSession.IsRunningTutorial = false;
+        if (wearHeadsetPanel != null) wearHeadsetPanel.SetActive(false);
+        if (configurationPanel != null) configurationPanel.SetActive(true);
+        if (validationErrorText != null)
+        {
+            validationErrorText.text = "Unable to start VR. Check your headset connection and try again.";
+            validationErrorText.gameObject.SetActive(true);
+        }
     }
 
     // Save toggle preference into PlayerPrefs if checked

@@ -1,5 +1,7 @@
 using System;
+using System.Buffers;
 using System.Collections;
+using System.Threading.Tasks;
 using UnityEngine;
 using TMPro;
 using Unity.Profiling;
@@ -69,8 +71,14 @@ public class AudioRecorder : MonoBehaviour
         if (micDropdown == null) return;
 
         micDropdown.onValueChanged.RemoveListener(OnMicDropdownChanged);
-        displayedMicDevices = devices;
-        AudioAndVoiceSettingsManager.PopulateMicrophoneDropdown(micDropdown, devices, selectedIndex);
+        int expectedValue = selectedIndex >= 0 ? selectedIndex : devices.Length;
+        int expectedCount = devices.Length + (selectedIndex < 0 ? 1 : 0);
+        if (micDropdown.value != expectedValue || micDropdown.options.Count != expectedCount ||
+            !devices.AsSpan().SequenceEqual(displayedMicDevices))
+        {
+            displayedMicDevices = devices;
+            AudioAndVoiceSettingsManager.PopulateMicrophoneDropdown(micDropdown, devices, selectedIndex);
+        }
         micDropdown.onValueChanged.AddListener(OnMicDropdownChanged);
     }
 
@@ -127,6 +135,44 @@ public class AudioRecorder : MonoBehaviour
         stopRequested = true;
     }
 
+    internal IEnumerator PrepareSessionCapture()
+    {
+        // Let the countdown render before the driver opens the microphone.
+        yield return null;
+        if (!isActiveAndEnabled || captureInProgress || sessionClip != null) yield break;
+
+        string device = ResolveRecordingDevice();
+        if (!string.IsNullOrEmpty(device))
+            OpenSessionCapture(device);
+    }
+
+    private string ResolveRecordingDevice()
+    {
+        try { return ResolveMicrophoneDevice(refreshDropdown: true); }
+        catch (Exception ex)
+        {
+            Debug.LogWarning("[AudioRecorder] Could not check microphones: " + ex.Message);
+            return null;
+        }
+    }
+
+    private void OpenSessionCapture(string device)
+    {
+        ReleaseSessionCapture();
+        activeMicDevice = device;
+        Debug.Log($"[AudioRecorder] Opening session microphone: '{activeMicDevice}'");
+        int bufferSeconds = Mathf.Max(1, Mathf.CeilToInt(maxAllowedDuration) + 2);
+        try
+        {
+            using (MicStartMarker.Auto())
+                sessionClip = VoiceMicTrace.Start(activeMicDevice, bufferSeconds, 16000, true);
+        }
+        catch (Exception ex)
+        {
+            Debug.LogWarning("[AudioRecorder] The microphone could not start: " + ex.Message);
+        }
+    }
+
     public IEnumerator RecordUserSpeechRoutine(Action<byte[], float, float> onRecordingComplete, Action<float, float> onProgress = null)
     {
         bool restart;
@@ -141,9 +187,7 @@ public class AudioRecorder : MonoBehaviour
     {
         stopRequested = false;
         microphoneChangeRequested = false;
-        string requestedDevice = null;
-        try { requestedDevice = ResolveMicrophoneDevice(refreshDropdown: true); }
-        catch (Exception ex) { Debug.LogWarning("[AudioRecorder] Could not check microphones: " + ex.Message); }
+        string requestedDevice = ResolveRecordingDevice();
 
         if (string.IsNullOrEmpty(requestedDevice))
         {
@@ -159,26 +203,10 @@ public class AudioRecorder : MonoBehaviour
             Debug.LogWarning($"[AudioRecorder] Selected microphone '{userSelectedMic}' is unavailable; using '{requestedDevice}'.");
         }
 
-        int targetSampleRate = 16000;
         bool reuse = sessionClip != null && string.Equals(activeMicDevice, requestedDevice, StringComparison.OrdinalIgnoreCase)
             && VoiceMicTrace.IsRecording(activeMicDevice);
         if (!reuse)
-        {
-            ReleaseSessionCapture();
-            activeMicDevice = requestedDevice;
-            Debug.Log($"[AudioRecorder] Opening session microphone: '{activeMicDevice}'");
-            int bufferSeconds = Mathf.Max(1, Mathf.CeilToInt(maxAllowedDuration) + 2);
-            try
-            {
-                using (MicStartMarker.Auto())
-                    sessionClip = VoiceMicTrace.Start(activeMicDevice, bufferSeconds, targetSampleRate, true);
-            }
-            catch (Exception ex)
-            {
-                Debug.LogWarning("[AudioRecorder] The microphone could not start: " + ex.Message);
-                sessionClip = null;
-            }
-        }
+            OpenSessionCapture(requestedDevice);
         AudioClip recordedClip = sessionClip;
         if (recordedClip == null)
         {
@@ -336,24 +364,21 @@ public class AudioRecorder : MonoBehaviour
             onRecordingComplete?.Invoke(null, 0f, 0f);
             yield break;
         }
-        float[] samples = null;
-        int channels = recordedClip.channels;
-        int frequency = recordedClip.frequency;
+        Task<byte[]> conversion = null;
         try
         {
-            using (WavMarker.Auto()) samples = SavWav.ReadSamples(recordedClip, startPosition, capturedFrames);
+            using (WavMarker.Auto())
+                conversion = ReadAndEncodeTurn(recordedClip, startPosition, capturedFrames);
         }
         catch (Exception ex)
         {
             Debug.LogError("[AudioRecorder] Could not read recorded audio: " + ex.Message);
         }
-        if (samples == null)
+        if (conversion == null)
         {
             onRecordingComplete?.Invoke(null, 0f, 0f);
             yield break;
         }
-        // Only the managed PCM conversion runs off-thread; Unity audio calls stay above.
-        var conversion = System.Threading.Tasks.Task.Run(() => SavWav.EncodePcm16(samples, channels, frequency));
         while (!conversion.IsCompleted) yield return null;
         if (conversion.IsFaulted || conversion.IsCanceled)
         {
@@ -364,6 +389,29 @@ public class AudioRecorder : MonoBehaviour
         byte[] wavBytes = conversion.Result;
         Debug.Log($"[VoicePerf] audio conversion ms={conversionTimer.Elapsed.TotalMilliseconds:F1} bytes={wavBytes.Length} frame={Time.frameCount}");
         onRecordingComplete?.Invoke(wavBytes, speechDuration, initialSilenceDuration);
+    }
+
+    private static Task<byte[]> ReadAndEncodeTurn(AudioClip clip, int startFrame, int frameCount)
+    {
+        int channels = clip.channels;
+        int frequency = clip.frequency;
+        int sampleCount = checked(frameCount * channels);
+        float[] samples = ArrayPool<float>.Shared.Rent(sampleCount);
+        try
+        {
+            SavWav.ReadSamples(clip, startFrame, samples.AsSpan(0, sampleCount));
+            // The encoder owns the rented buffer even if the recording coroutine is cancelled.
+            return Task.Run(() =>
+            {
+                try { return SavWav.EncodePcm16(samples.AsSpan(0, sampleCount), channels, frequency); }
+                finally { ArrayPool<float>.Shared.Return(samples, clearArray: true); }
+            });
+        }
+        catch
+        {
+            ArrayPool<float>.Shared.Return(samples, clearArray: true);
+            throw;
+        }
     }
 
     private void RestartForSelectedMicrophone(Action onDeviceChanged)
@@ -451,7 +499,7 @@ internal static class VoiceMicTrace
     internal static string[] Devices() { using (new Scope(DevicesMarker, "Microphone.devices")) return Microphone.devices; }
     internal static int Position(string device) { using (new Scope(PositionMarker, "Microphone.GetPosition")) return Microphone.GetPosition(device); }
     internal static bool IsRecording(string device) { using (new Scope(StateMarker, "Microphone.IsRecording")) return Microphone.IsRecording(device); }
-    internal static bool ReadClip(AudioClip clip, float[] samples, int offset) { using (new Scope(ReadMarker, "AudioClip.GetData")) return clip.GetData(samples, offset); }
+    internal static bool ReadClip(AudioClip clip, Span<float> samples, int offset) { using (new Scope(ReadMarker, "AudioClip.GetData")) return clip.GetData(samples, offset); }
     internal static void DeviceCaps(string device, out int min, out int max) { using (new Scope(CapsMarker, "Microphone.GetDeviceCaps")) Microphone.GetDeviceCaps(device, out min, out max); }
     internal static AudioClip Start(string device, int seconds, int rate, bool loop) { using (new Scope(StartMarker, "Microphone.Start")) return Microphone.Start(device, loop, seconds, rate); }
     internal static void End(string device) { using (new Scope(EndMarker, "Microphone.End")) Microphone.End(device); }
