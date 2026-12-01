@@ -6,7 +6,8 @@ using Unity.Profiling;
 
 public class AudioRecorder : MonoBehaviour
 {
-    private const string SavedMicPrefKey = AudioAndVoiceSettingsManager.KEY_MIC_NAME;
+    private const double CaptureStallSeconds = 1.0;
+    private const int VoiceWindowFrames = 128;
     private static readonly ProfilerMarker MicStartMarker = new ProfilerMarker("Voice.MicrophoneStart");
     private static readonly ProfilerMarker MicStopMarker = new ProfilerMarker("Voice.MicrophoneStop");
     private static readonly ProfilerMarker WavMarker = new ProfilerMarker("Voice.WavConversion");
@@ -35,10 +36,12 @@ public class AudioRecorder : MonoBehaviour
 
     private bool stopRequested = false;
     private string activeMicDevice = null;
-    private AudioClip sessionClip;
+    private MicrophoneCapture sessionCapture;
     private bool captureInProgress;
+    private bool captureReady;
     private bool microphoneChangeRequested;
-    public bool IsCapturing => captureInProgress && !string.IsNullOrEmpty(activeMicDevice) && VoiceMicTrace.IsRecording(activeMicDevice);
+    public bool IsCapturing => captureReady && sessionCapture?.IsRecording == true;
+    internal int MicrophonePosition => sessionCapture?.Position ?? -1;
     private string userSelectedMic = null;
     private string[] displayedMicDevices = Array.Empty<string>();
     public string ActiveMicrophoneDevice => activeMicDevice;
@@ -69,14 +72,8 @@ public class AudioRecorder : MonoBehaviour
         if (micDropdown == null) return;
 
         micDropdown.onValueChanged.RemoveListener(OnMicDropdownChanged);
-        int expectedValue = selectedIndex >= 0 ? selectedIndex : devices.Length;
-        int expectedCount = devices.Length + (selectedIndex < 0 ? 1 : 0);
-        if (micDropdown.value != expectedValue || micDropdown.options.Count != expectedCount ||
-            !devices.AsSpan().SequenceEqual(displayedMicDevices))
-        {
-            displayedMicDevices = devices;
-            AudioAndVoiceSettingsManager.PopulateMicrophoneDropdown(micDropdown, devices, selectedIndex);
-        }
+        displayedMicDevices = devices;
+        AudioAndVoiceSettingsManager.PopulateMicrophoneDropdown(micDropdown, devices, selectedIndex);
         micDropdown.onValueChanged.AddListener(OnMicDropdownChanged);
     }
 
@@ -92,8 +89,7 @@ public class AudioRecorder : MonoBehaviour
     public void SetSelectedMicrophone(string deviceName)
     {
         userSelectedMic = deviceName;
-        PlayerPrefs.SetString(SavedMicPrefKey, deviceName ?? "");
-        PlayerPrefs.Save();
+        AudioAndVoiceSettingsManager.SaveMicrophoneSelection(deviceName);
         if (!string.IsNullOrEmpty(activeMicDevice) &&
             !string.Equals(activeMicDevice, deviceName, StringComparison.OrdinalIgnoreCase))
         {
@@ -133,20 +129,23 @@ public class AudioRecorder : MonoBehaviour
         stopRequested = true;
     }
 
-    public IEnumerator RecordUserSpeechRoutine(Action<byte[], float, float> onRecordingComplete, Action<float, float> onProgress = null)
+    public IEnumerator RecordUserSpeechRoutine(Action<byte[], float, float> onRecordingComplete,
+        Action<float, float> onProgress = null, Action onReady = null, Action onPreparing = null)
     {
         bool restart;
         do
         {
             restart = false;
-            yield return RecordUserSpeechAttempt(onRecordingComplete, onProgress, () => restart = true);
+            yield return RecordUserSpeechAttempt(onRecordingComplete, onProgress, onReady, onPreparing, () => restart = true);
         } while (restart);
     }
 
-    private IEnumerator RecordUserSpeechAttempt(Action<byte[], float, float> onRecordingComplete, Action<float, float> onProgress, Action onDeviceChanged)
+    private IEnumerator RecordUserSpeechAttempt(Action<byte[], float, float> onRecordingComplete,
+        Action<float, float> onProgress, Action onReady, Action onPreparing, Action onDeviceChanged)
     {
         stopRequested = false;
         microphoneChangeRequested = false;
+        onPreparing?.Invoke();
         string requestedDevice = null;
         try { requestedDevice = ResolveMicrophoneDevice(refreshDropdown: true); }
         catch (Exception ex) { Debug.LogWarning("[AudioRecorder] Could not check microphones: " + ex.Message); }
@@ -165,9 +164,8 @@ public class AudioRecorder : MonoBehaviour
             Debug.LogWarning($"[AudioRecorder] Selected microphone '{userSelectedMic}' is unavailable; using '{requestedDevice}'.");
         }
 
-        int targetSampleRate = 16000;
-        bool reuse = sessionClip != null && string.Equals(activeMicDevice, requestedDevice, StringComparison.OrdinalIgnoreCase)
-            && VoiceMicTrace.IsRecording(activeMicDevice);
+        bool reuse = sessionCapture != null && string.Equals(activeMicDevice, requestedDevice, StringComparison.OrdinalIgnoreCase)
+            && sessionCapture.IsRecording;
         if (!reuse)
         {
             ReleaseSessionCapture();
@@ -177,26 +175,27 @@ public class AudioRecorder : MonoBehaviour
             try
             {
                 using (MicStartMarker.Auto())
-                    sessionClip = VoiceMicTrace.Start(activeMicDevice, bufferSeconds, targetSampleRate, true);
+                    sessionCapture = MicrophoneCapture.Open(activeMicDevice, bufferSeconds, MicrophoneCapture.SpeechSampleRate);
             }
             catch (Exception ex)
             {
                 Debug.LogWarning("[AudioRecorder] The microphone could not start: " + ex.Message);
-                sessionClip = null;
+                sessionCapture = null;
             }
         }
-        AudioClip recordedClip = sessionClip;
-        if (recordedClip == null)
+        var recordedCapture = sessionCapture;
+        if (recordedCapture == null)
         {
             Debug.LogWarning("[AudioRecorder] The microphone could not start recording.");
+            ReleaseSessionCapture();
             onRecordingComplete?.Invoke(null, 0f, 0f);
             yield break;
         }
 
         captureInProgress = true;
         // A newly opened recording starts at zero; a reused ring starts at its current write position.
-        int startPosition = reuse ? VoiceMicTrace.Position(activeMicDevice) : 0;
-        if (startPosition < 0 || startPosition >= recordedClip.samples)
+        int startPosition = reuse ? recordedCapture.Position : 0;
+        if (startPosition < 0 || startPosition >= recordedCapture.Frames)
         {
             captureInProgress = false;
             Debug.LogError("[AudioRecorder] Microphone returned an invalid starting position.");
@@ -204,34 +203,51 @@ public class AudioRecorder : MonoBehaviour
             onRecordingComplete?.Invoke(null, 0f, 0f);
             yield break;
         }
-        double captureStarted = Time.realtimeSinceStartupAsDouble;
-
-        if (micVolumeMeter != null)
-            micVolumeMeter.EnableVolumeMeter(true, recordedClip, activeMicDevice);
-
-        // Confirm that the driver is actually advancing, including when reusing the ring buffer.
-        float initWait = 0f;
-        while (VoiceMicTrace.IsRecording(activeMicDevice) &&
-               VoiceMicTrace.Position(activeMicDevice) == startPosition && initWait < 2f && !stopRequested && !microphoneChangeRequested)
+        // A listed or open endpoint may still be waiting for its first samples.
+        double readyDeadline = Time.realtimeSinceStartupAsDouble +
+            (reuse ? CaptureStallSeconds : MicrophoneCapture.StartupTimeoutSeconds);
+        int readyPosition = -1;
+        while (sessionCapture == recordedCapture && !stopRequested && !microphoneChangeRequested)
         {
-            initWait += Time.unscaledDeltaTime;
+            bool recording = recordedCapture.IsRecording;
+            if (recording)
+            {
+                int position = recordedCapture.Position;
+                if (position >= 0 && position < recordedCapture.Frames && position != startPosition)
+                {
+                    readyPosition = position;
+                    break;
+                }
+            }
+            if ((reuse && !recording) || recordedCapture.Error != null || Time.realtimeSinceStartupAsDouble >= readyDeadline) break;
             yield return null;
+        }
+        if (sessionCapture != recordedCapture)
+        {
+            onRecordingComplete?.Invoke(null, 0f, 0f);
+            yield break;
         }
         if (microphoneChangeRequested && !stopRequested)
         {
             RestartForSelectedMicrophone(onDeviceChanged);
             yield break;
         }
-        int readyPosition = VoiceMicTrace.Position(activeMicDevice);
-        if (!stopRequested && (!VoiceMicTrace.IsRecording(activeMicDevice) || readyPosition < 0 || readyPosition == startPosition))
+        if (readyPosition < 0)
         {
-            Debug.LogWarning($"[AudioRecorder] Microphone '{activeMicDevice}' did not produce samples. Closing capture so it can be reopened.");
-            captureInProgress = false;
-            if (micVolumeMeter != null) micVolumeMeter.EnableVolumeMeter(false, null, null);
-            ReleaseSessionCapture();
+            if (!stopRequested)
+                Debug.LogWarning($"[AudioRecorder] Microphone '{activeMicDevice}' failed to start: {recordedCapture.Error ?? "no samples received"}.");
+            CloseCapture();
             onRecordingComplete?.Invoke(null, 0f, 0f);
             yield break;
         }
+
+        // Keep the samples already written, without charging driver warm-up against the ring's duration.
+        double captureStarted = Time.realtimeSinceStartupAsDouble -
+            (double)FramesSince(startPosition, readyPosition, recordedCapture.Frames) / recordedCapture.SampleRate;
+        captureReady = true;
+        if (micVolumeMeter != null)
+            micVolumeMeter.SetCapture(recordedCapture);
+        onReady?.Invoke();
 
         float recordStartTime = Time.time;
         float firstSpeechTime = -1f;
@@ -239,55 +255,60 @@ public class AudioRecorder : MonoBehaviour
 
         float silenceTimer = 0.0f;
         float totalRecordingTimer = 0.0f;
-        float[] sampleBuffer = new float[128];
+        float[] sampleBuffer = new float[VoiceWindowFrames * recordedCapture.Channels];
+        int lastAdvancingPosition = readyPosition;
+        double lastAdvanceTime = Time.realtimeSinceStartupAsDouble;
         // Higher sensitivity means quieter speech can cross the detection threshold.
         // A value of 1 preserves the original threshold; zero remains a usable minimum.
         float sensitivity = Mathf.Max(0.1f, PlayerPrefs.GetFloat(AudioAndVoiceSettingsManager.KEY_MIC_SENS, 1f));
         float effectiveThreshold = loudnessThreshold / sensitivity;
 
-        while (totalRecordingTimer < maxAllowedDuration && !stopRequested && !microphoneChangeRequested)
+        var pollDelay = new WaitForSecondsRealtime(0.1f);
+        while (sessionCapture == recordedCapture && totalRecordingTimer < maxAllowedDuration && !stopRequested && !microphoneChangeRequested)
         {
-            yield return new WaitForSeconds(0.1f);
-            if (microphoneChangeRequested) break;
+            yield return pollDelay;
+            if (sessionCapture != recordedCapture || stopRequested || microphoneChangeRequested) break;
 
-            if (Time.timeScale > 0f)
+            double now = Time.realtimeSinceStartupAsDouble;
+            if (Time.timeScale == 0f)
             {
-                totalRecordingTimer += 0.1f;
-                onProgress?.Invoke(totalRecordingTimer, maxAllowedDuration);
+                lastAdvanceTime = now;
+                continue;
+            }
+            totalRecordingTimer += 0.1f;
+            onProgress?.Invoke(totalRecordingTimer, maxAllowedDuration);
+
+            bool recording = recordedCapture.IsRecording;
+            int currentMicPos = recording ? recordedCapture.Position : -1;
+            bool validPosition = currentMicPos >= 0 && currentMicPos < recordedCapture.Frames;
+            bool advanced = validPosition && currentMicPos != lastAdvancingPosition;
+            if (advanced)
+            {
+                lastAdvancingPosition = currentMicPos;
+                lastAdvanceTime = now;
+            }
+            if (!recording || now - lastAdvanceTime >= CaptureStallSeconds)
+            {
+                Debug.LogWarning($"[AudioRecorder] Microphone '{activeMicDevice}' stopped advancing during capture: {recordedCapture.Error ?? "no new samples"}.");
+                CloseCapture();
+                onRecordingComplete?.Invoke(null, 0f, 0f);
+                yield break;
             }
 
-            bool heardVoiceThisTick = false;
-
-            if (VoiceMicTrace.IsRecording(activeMicDevice) && recordedClip != null)
+            // Count the last window of fresh audio even when it straddles the end of the clip.
+            if (advanced && TryGetVoiceWindowStart(startPosition, currentMicPos, recordedCapture.Frames, out int micPos) &&
+                recordedCapture.Read(sampleBuffer, micPos))
             {
-                int currentMicPos = VoiceMicTrace.Position(activeMicDevice);
-                if (currentMicPos >= 128)
+                float sum = 0f;
+                for (int i = 0; i < sampleBuffer.Length; i++) sum += Mathf.Abs(sampleBuffer[i]);
+                bool heardVoice = sum / sampleBuffer.Length > effectiveThreshold;
+                silenceTimer = heardVoice ? 0f : silenceTimer + 0.1f;
+                if (heardVoice && !hasDetectedSpeech)
                 {
-                    int micPos = currentMicPos - 128;
-                    if (micPos >= 0 && micPos + 128 <= recordedClip.samples)
-                    {
-                        VoiceMicTrace.ReadClip(recordedClip, sampleBuffer, micPos);
-                        float sum = 0.0f;
-                        for (int i = 0; i < 128; i++) sum += Mathf.Abs(sampleBuffer[i]);
-                        float averageLoudness = sum / 128.0f;
-
-                        if (averageLoudness > effectiveThreshold)
-                        {
-                            heardVoiceThisTick = true;
-                            if (!hasDetectedSpeech)
-                            {
-                                hasDetectedSpeech = true;
-                                firstSpeechTime = Time.time;
-                            }
-                        }
-                    }
+                    hasDetectedSpeech = true;
+                    firstSpeechTime = Time.time;
                 }
             }
-
-            if (heardVoiceThisTick)
-                silenceTimer = 0.0f;
-            else
-                silenceTimer += 0.1f;
 
             // Never cut off during the minimum grace window
             if (totalRecordingTimer >= minRecordDuration)
@@ -301,23 +322,28 @@ public class AudioRecorder : MonoBehaviour
             }
         }
 
+        if (sessionCapture != recordedCapture)
+        {
+            onRecordingComplete?.Invoke(null, 0f, 0f);
+            yield break;
+        }
         if (microphoneChangeRequested && !stopRequested)
         {
             RestartForSelectedMicrophone(onDeviceChanged);
             yield break;
         }
 
-        int lastMicPosition = VoiceMicTrace.Position(activeMicDevice);
-        bool deviceStillRecording = VoiceMicTrace.IsRecording(activeMicDevice);
-        captureInProgress = false;
+        int lastMicPosition = recordedCapture.Position;
+        bool deviceStillRecording = recordedCapture.IsRecording;
+        captureReady = false;
 
         if (micVolumeMeter != null)
-            micVolumeMeter.EnableVolumeMeter(false, null, null);
+            micVolumeMeter.SetCapture(null);
 
         if (!deviceStillRecording)
         {
             Debug.LogWarning("[AudioRecorder] Microphone stopped during capture; closing the stale session.");
-            ReleaseSessionCapture();
+            CloseCapture();
             onRecordingComplete?.Invoke(null, 0f, 0f);
             yield break;
         }
@@ -332,38 +358,47 @@ public class AudioRecorder : MonoBehaviour
 
         var conversionTimer = System.Diagnostics.Stopwatch.StartNew();
         // The microphone remains open between turns. GetData wraps at the end of the clip.
-        int capturedFrames = lastMicPosition >= 0 && lastMicPosition < recordedClip.samples
-            ? (lastMicPosition - startPosition + recordedClip.samples) % recordedClip.samples : 0;
+        int capturedFrames = lastMicPosition >= 0 && lastMicPosition < recordedCapture.Frames
+            ? FramesSince(startPosition, lastMicPosition, recordedCapture.Frames) : 0;
         double elapsedCapture = Time.realtimeSinceStartupAsDouble - captureStarted;
-        if (elapsedCapture >= (double)recordedClip.samples / recordedClip.frequency || capturedFrames <= 0)
+        if (elapsedCapture >= (double)recordedCapture.Frames / recordedCapture.SampleRate || capturedFrames <= 0)
         {
             Debug.LogWarning("[AudioRecorder] Capture buffer was empty or overwritten; discarding this turn.");
-            ReleaseSessionCapture();
+            CloseCapture();
             onRecordingComplete?.Invoke(null, 0f, 0f);
             yield break;
         }
-        float[] samples = null;
-        int channels = recordedClip.channels;
-        int frequency = recordedClip.frequency;
+        System.Threading.Tasks.Task<byte[]> conversion = null;
         try
         {
-            using (WavMarker.Auto()) samples = SavWav.ReadSamples(recordedClip, startPosition, capturedFrames);
+            using (WavMarker.Auto()) conversion = recordedCapture.EncodeTurnAsync(startPosition, capturedFrames);
         }
         catch (Exception ex)
         {
             Debug.LogError("[AudioRecorder] Could not read recorded audio: " + ex.Message);
         }
-        if (samples == null)
+        if (conversion == null)
+        {
+            captureInProgress = false;
+            onRecordingComplete?.Invoke(null, 0f, 0f);
+            yield break;
+        }
+        while (!conversion.IsCompleted) yield return null;
+        if (sessionCapture != recordedCapture)
         {
             onRecordingComplete?.Invoke(null, 0f, 0f);
             yield break;
         }
-        // Only the managed PCM conversion runs off-thread; Unity audio calls stay above.
-        var conversion = System.Threading.Tasks.Task.Run(() => SavWav.EncodePcm16(samples, channels, frequency));
-        while (!conversion.IsCompleted) yield return null;
+        if (microphoneChangeRequested && !stopRequested)
+        {
+            RestartForSelectedMicrophone(onDeviceChanged);
+            yield break;
+        }
+        captureInProgress = false;
         if (conversion.IsFaulted || conversion.IsCanceled)
         {
-            Debug.LogError("[AudioRecorder] WAV conversion failed.");
+            Debug.LogWarning("[AudioRecorder] WAV conversion failed: " +
+                (conversion.Exception?.GetBaseException().Message ?? "cancelled"));
             onRecordingComplete?.Invoke(null, 0f, 0f);
             yield break;
         }
@@ -372,10 +407,24 @@ public class AudioRecorder : MonoBehaviour
         onRecordingComplete?.Invoke(wavBytes, speechDuration, initialSilenceDuration);
     }
 
+    private static bool TryGetVoiceWindowStart(int turnStart, int position, int clipFrames, out int offset)
+    {
+        offset = 0;
+        int freshFrames = FramesSince(turnStart, position, clipFrames);
+        if (freshFrames < VoiceWindowFrames) return false;
+        offset = (position - VoiceWindowFrames + clipFrames) % clipFrames;
+        return true;
+    }
+
+    private static int FramesSince(int start, int position, int clipFrames)
+    {
+        return (position - start + clipFrames) % clipFrames;
+    }
+
     private void RestartForSelectedMicrophone(Action onDeviceChanged)
     {
         captureInProgress = false;
-        if (micVolumeMeter != null) micVolumeMeter.EnableVolumeMeter(false, null, null);
+        if (micVolumeMeter != null) micVolumeMeter.SetCapture(null);
         Debug.Log("[AudioRecorder] Selection changed during capture; restarting the turn with the selected microphone.");
         ReleaseSessionCapture();
         onDeviceChanged?.Invoke();
@@ -385,33 +434,33 @@ public class AudioRecorder : MonoBehaviour
     {
         stopRequested = true;
         StopAllCoroutines();
+        CloseCapture();
+    }
+
+    private void CloseCapture()
+    {
         captureInProgress = false;
 
         ReleaseSessionCapture();
 
         if (micVolumeMeter != null)
         {
-            micVolumeMeter.EnableVolumeMeter(false, null, null);
+            micVolumeMeter.SetCapture(null);
         }
     }
 
     private void ReleaseSessionCapture()
     {
+        captureReady = false;
+        var closing = sessionCapture;
+        sessionCapture = null;
+        activeMicDevice = null;
+        if (closing == null) return;
         try
         {
-            if (!string.IsNullOrEmpty(activeMicDevice) && VoiceMicTrace.IsRecording(activeMicDevice))
-            {
-                using (MicStopMarker.Auto()) VoiceMicTrace.End(activeMicDevice);
-                Debug.Log("[AudioRecorder] Session microphone closed.");
-            }
+            using (MicStopMarker.Auto()) closing.Dispose();
         }
         catch (Exception ex) { Debug.LogWarning("[AudioRecorder] Could not close microphone: " + ex.Message); }
-        finally
-        {
-            if (sessionClip != null) Destroy(sessionClip);
-            sessionClip = null;
-            activeMicDevice = null;
-        }
     }
 }
 

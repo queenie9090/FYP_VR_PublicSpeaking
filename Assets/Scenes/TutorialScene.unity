@@ -4334,8 +4334,11 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::NPCFaceZoom
   interactionManager: {fileID: 0}
   panelDistance: 1.3
+  panelOpeningHeight: 0
   faceDistance: 0.84
   framingHeightOffset: 0
+  portraitCameraLift: 0
+  portraitYaw: 0
   fieldOfView: 32
   boneFramedNpcs: []
 --- !u!114 &179973872
@@ -14256,7 +14259,7 @@ MonoBehaviour:
   m_GameObject: {fileID: 0}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 01f69dc1cb084aa42b2f2f8cd87bc770, type: 3}
+  m_Script: {fileID: 11500000, guid: 80f79da83fdd4a46979ed57ffa84da7d, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
 --- !u!1 &585756456
@@ -16655,7 +16658,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!224 &704623522
 RectTransform:
   m_ObjectHideFlags: 0
@@ -20776,7 +20779,7 @@ MonoBehaviour:
   m_OnCullStateChanged:
     m_PersistentCalls:
       m_Calls: []
-  m_text: Open Palm Hint Hand Gesture
+  m_text: Hint Hand Gesture
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: f8802cdf5316acb45b71a160083153ee, type: 2}
   m_sharedMaterial: {fileID: -6269700506862428983, guid: f8802cdf5316acb45b71a160083153ee, type: 2}
@@ -20810,7 +20813,7 @@ MonoBehaviour:
   m_fontSizeMin: 18
   m_fontSizeMax: 72
   m_fontStyle: 0
-  m_HorizontalAlignment: 2
+  m_HorizontalAlignment: 1
   m_VerticalAlignment: 256
   m_textAlignment: 65535
   m_characterSpacing: 0
@@ -27587,7 +27590,6 @@ MonoBehaviour:
   pauseButton: {fileID: 1312860035}
   resumeButton: {fileID: 1204434297}
   mainMenuButton: {fileID: 1987060154}
-  interactionManager: {fileID: 1296169304}
   audioRecorder: {fileID: 1296169309}
   mainMenuSceneName: MainMenu
 --- !u!1 &1172154477
@@ -30239,6 +30241,9 @@ MonoBehaviour:
   gestureTracker: {fileID: 666338222}
   objectiveManager: {fileID: 1266107428}
   hintUIController: {fileID: 555532868}
+  teleportAnchorGroup: {fileID: 132220897}
+  additionalTeleportTargets:
+  - {fileID: 989012442}
   sfxAudioSource: {fileID: 707624999}
   sessionCompletedClip: {fileID: 8300000, guid: 2fca128f4bab5124fa97f482a14f6ebf, type: 3}
   countdownTickClip: {fileID: 8300000, guid: daec647a4e06b9f47a07120ee2e08294, type: 3}
@@ -35641,7 +35646,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 0
+  m_IsActive: 1
 --- !u!224 &1575786357
 RectTransform:
   m_ObjectHideFlags: 0
@@ -36984,6 +36989,7 @@ MonoBehaviour:
   fadeSpeed: 4
   sfxAudioSource: {fileID: 707624999}
   warningSFX: {fileID: 8300000, guid: d35d1b1fb30f3ce4ca9faaeb5228795b, type: 3}
+  sessionHandoffNotificationClip: {fileID: 0}
 --- !u!1001 &1633429817
 PrefabInstance:
   m_ObjectHideFlags: 0
@@ -38258,7 +38264,7 @@ MonoBehaviour:
   m_OnCullStateChanged:
     m_PersistentCalls:
       m_Calls: []
-  m_text: Hand GEstures
+  m_text: Hand Gestures
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: f8802cdf5316acb45b71a160083153ee, type: 2}
   m_sharedMaterial: {fileID: -6269700506862428983, guid: f8802cdf5316acb45b71a160083153ee, type: 2}

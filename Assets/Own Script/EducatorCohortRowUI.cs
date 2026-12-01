@@ -15,34 +15,24 @@ public class EducatorCohortRowUI : MonoBehaviour
         boundSessionData = data;
         onSelectCallback = onSelect;
 
-        // Truncate UUID
-        string shortId = !string.IsNullOrEmpty(data.user_id) && data.user_id.Length >= 6
-            ? "P_" + data.user_id.Substring(0, 6)
-            : data.user_id;
-
-        // Parse date
-        string cleanDate = data.start_time;
-        if (System.DateTime.TryParse(data.start_time, out System.DateTime parsed))
-        {
-            cleanDate = parsed.ToString("yyyy-MM-dd");
-        }
+        string shortId = SessionListQuery.ParticipantLabel(SessionListQuery.ParticipantKey(data));
+        string cleanDate = SessionListQuery.SessionTime(data)?.ToString("yyyy-MM-dd") ?? data.start_time;
 
         string durationStr = $"{data.duration_seconds / 60:F0}m {data.duration_seconds % 60:F0}s";
 
         float overallScore = (data.performance_metric != null && data.performance_metric.Count > 0)
-            ? data.performance_metric[0].overall_score
+            ? data.performance_metric[0]?.overall_score ?? 0f
             : 0f;
 
-        string statusTag = string.Equals(data.status, "Incomplete", System.StringComparison.OrdinalIgnoreCase)
-        ? "<color=#FF8A65>Incomplete</color>"
-        : "<color=#81C784>Completed</color>";
+        string status = SessionListQuery.StatusName(data);
+        string statusTag = status == "Completed" ? $"<color=#81C784>{status}</color>" : $"<color=#FF8A65>{status}</color>";
 
         // Format single line with <pos> tags
         if (rowText != null)
         {
             rowText.text = $"<pos=3%>{shortId}" +
                            $"<pos=23%>{cleanDate}" +
-                           $"<pos=42%>{data.scenario_type}" +
+                           $"<pos=42%>{SessionListQuery.ScenarioName(data)}" +
                            $"<pos=58%>{durationStr}" +
                            $"<pos=73%>{overallScore:F0}%" +
                            $"<pos=85%>{statusTag}";

@@ -32601,7 +32601,7 @@ MonoBehaviour:
   m_GameObject: {fileID: 0}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 01f69dc1cb084aa42b2f2f8cd87bc770, type: 3}
+  m_Script: {fileID: 11500000, guid: 80f79da83fdd4a46979ed57ffa84da7d, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
 --- !u!114 &1164710534 stripped
@@ -33462,7 +33462,6 @@ MonoBehaviour:
   pauseButton: {fileID: 716235909}
   resumeButton: {fileID: 793804178}
   mainMenuButton: {fileID: 1792647161}
-  interactionManager: {fileID: 2015014612}
   audioRecorder: {fileID: 2015014616}
   mainMenuSceneName: MainMenu
 --- !u!1 &1220092787
@@ -59460,6 +59459,9 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: ec57dbc89656e2a418e4bb7f3e5ac030, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::InteractionManager
+  teleportAnchorGroup: {fileID: 434690829}
+  additionalTeleportTargets:
+  - {fileID: 1612554527}
   openAIManager: {fileID: 2015014618}
   audioRecorder: {fileID: 2015014616}
   uiManager: {fileID: 2015014615}
@@ -59477,7 +59479,7 @@ MonoBehaviour:
   currentActiveNPC: {fileID: 206417141}
   fallbackNpcAudioSource: {fileID: 1707027470}
   npcEmotionController: {fileID: 206417140}
-  startConfigPanel: {fileID: 1517352822}
+  startConfigPanel: {fileID: 890938594}
   countdownTimerPanel: {fileID: 7947648}
   countdownTimerText: {fileID: 427021174}
   preSessionCountdownSeconds: 5
@@ -60362,7 +60364,7 @@ MonoBehaviour:
   m_OnCullStateChanged:
     m_PersistentCalls:
       m_Calls: []
-  m_text: Hand GEstures
+  m_text: Hand Gestures
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: f8802cdf5316acb45b71a160083153ee, type: 2}
   m_sharedMaterial: {fileID: -6269700506862428983, guid: f8802cdf5316acb45b71a160083153ee, type: 2}

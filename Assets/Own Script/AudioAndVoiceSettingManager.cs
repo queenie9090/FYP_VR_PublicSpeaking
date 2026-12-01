@@ -30,12 +30,14 @@ public class AudioAndVoiceSettingsManager : MonoBehaviour
     internal const string KEY_MIC_SENS = "Settings_MicSensitivity";
     internal const string LEGACY_MIC_NAME = "UserSelectedMicrophone";
 
-    private AudioClip micTestClip;
+    private MicrophoneCapture micTestCapture;
+    private double micTestDeadline;
+    private bool micTestHasSamples;
     private string currentMicDevice;
     private bool isTestingMic = false;
     private bool initialized;
     private string[] displayedMicDevices = System.Array.Empty<string>();
-    private readonly float[] micTestSamples = new float[128];
+    private float[] micTestSamples = new float[128];
 
     private void Start()
     {
@@ -91,20 +93,33 @@ public class AudioAndVoiceSettingsManager : MonoBehaviour
     {
         if (string.IsNullOrEmpty(currentMicDevice) || currentMicDevice == "No Microphone Detected") return;
 
-        if (Microphone.IsRecording(currentMicDevice))
+#if !UNITY_EDITOR_WIN && !UNITY_STANDALONE_WIN
+        if (VoiceMicTrace.IsRecording(currentMicDevice))
         {
             Debug.LogWarning("[Audio Settings] Microphone is already in use; cannot start the settings test.");
             return;
         }
+#endif
 
         Debug.Log($"[Audio Settings] Starting microphone test: '{currentMicDevice}'");
-        micTestClip = Microphone.Start(currentMicDevice, true, 1, 44100);
-        isTestingMic = micTestClip != null;
+        try
+        {
+            micTestCapture = MicrophoneCapture.Open(currentMicDevice, 1, 44100);
+        }
+        catch (System.Exception ex)
+        {
+            Debug.LogWarning("[Audio Settings] Could not start microphone test: " + ex.Message);
+        }
+        isTestingMic = micTestCapture != null;
         if (!isTestingMic)
         {
             Debug.LogWarning("[Audio Settings] Could not start microphone test.");
             return;
         }
+        micTestHasSamples = false;
+        micTestDeadline = Time.realtimeSinceStartupAsDouble + MicrophoneCapture.StartupTimeoutSeconds;
+        int sampleCount = 128 * micTestCapture.Channels;
+        if (micTestSamples.Length != sampleCount) micTestSamples = new float[sampleCount];
 
         if (testMicButtonText != null)
             testMicButtonText.text = "Stop Test";
@@ -112,14 +127,11 @@ public class AudioAndVoiceSettingsManager : MonoBehaviour
 
     private void StopMicTest()
     {
-        if (isTestingMic && !string.IsNullOrEmpty(currentMicDevice) && Microphone.IsRecording(currentMicDevice))
-        {
-            Microphone.End(currentMicDevice);
-        }
-
+        var closing = micTestCapture;
+        micTestCapture = null;
         isTestingMic = false;
-        if (micTestClip != null) Destroy(micTestClip);
-        micTestClip = null;
+        try { closing?.Dispose(); }
+        catch (System.Exception ex) { Debug.LogWarning("[Audio Settings] Could not stop microphone test: " + ex.Message); }
 
         if (liveInputMeterFill != null)
             liveInputMeterFill.fillAmount = 0f;
@@ -130,18 +142,18 @@ public class AudioAndVoiceSettingsManager : MonoBehaviour
 
     private void UpdateLiveMicInputMeter()
     {
-        if (liveInputMeterFill == null || string.IsNullOrEmpty(currentMicDevice) || micTestClip == null) return;
-        if (!Microphone.IsRecording(currentMicDevice)) return;
-
-        int sampleWindow = micTestSamples.Length;
-        int micPosition = Microphone.GetPosition(currentMicDevice) - (sampleWindow + 1);
-
-        if (micPosition < 0) return;
-
-        micTestClip.GetData(micTestSamples, micPosition);
+        micTestHasSamples |= micTestCapture.Position > 0;
+        if (micTestCapture.Error != null || (!micTestHasSamples && Time.realtimeSinceStartupAsDouble >= micTestDeadline) ||
+            (micTestHasSamples && !micTestCapture.IsRecording))
+        {
+            Debug.LogWarning("[Audio Settings] Microphone test interrupted: " + (micTestCapture.Error ?? "no samples received"));
+            StopMicTest();
+            return;
+        }
+        if (!micTestHasSamples || liveInputMeterFill == null || !micTestCapture.ReadRecent(micTestSamples)) return;
 
         float levelMax = 0;
-        for (int i = 0; i < sampleWindow; i++)
+        for (int i = 0; i < micTestSamples.Length; i++)
         {
             float wavePeak = micTestSamples[i] * micTestSamples[i];
             if (levelMax < wavePeak)
@@ -187,8 +199,7 @@ public class AudioAndVoiceSettingsManager : MonoBehaviour
                     bool restartTest = isTestingMic;
                     StopMicTest();
                     currentMicDevice = displayedMicDevices[index];
-                    PlayerPrefs.SetString(KEY_MIC_NAME, currentMicDevice);
-                    PlayerPrefs.Save();
+                    SaveMicrophoneSelection(currentMicDevice);
                     Debug.Log($"[Audio Settings] User selected microphone: '{currentMicDevice}'");
                     if (restartTest) StartMicTest();
                 }
@@ -249,6 +260,14 @@ public class AudioAndVoiceSettingsManager : MonoBehaviour
     internal static string GetSavedMicrophone()
     {
         return PlayerPrefs.GetString(KEY_MIC_NAME, PlayerPrefs.GetString(LEGACY_MIC_NAME, ""));
+    }
+
+    internal static void SaveMicrophoneSelection(string deviceName)
+    {
+        PlayerPrefs.SetString(KEY_MIC_NAME, deviceName ?? "");
+#if !UNITY_EDITOR_WIN && !UNITY_STANDALONE_WIN
+        PlayerPrefs.Save();
+#endif
     }
 
     public static string GetActiveMicrophoneDevice()
