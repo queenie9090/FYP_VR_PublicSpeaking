@@ -23294,7 +23294,7 @@ MonoBehaviour:
   framingHeightOffset: 0
   portraitCameraLift: 0
   portraitYaw: 0
-  fieldOfView: 32
+  fieldOfView: 42
   boneFramedNpcs:
   - {fileID: 2004293282}
 --- !u!114 &1292598827
