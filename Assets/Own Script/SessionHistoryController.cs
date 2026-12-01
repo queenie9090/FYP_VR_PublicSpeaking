@@ -13,6 +13,8 @@ public class SessionHistoryController : MonoBehaviour
     [SerializeField] private Transform scrollContentTransform; // Content RectTransform of ScrollView
     [SerializeField] private GameObject sessionHistoryCardPrefab; // SessionHistoryCard Prefab
 
+    [SerializeField] private SessionListFilterMenu filterMenu;
+
     [Header("Loading Indicator")]
     [SerializeField] private GameObject loadingIndicator; // Spinner or Loading Text Panel
 
@@ -24,11 +26,18 @@ public class SessionHistoryController : MonoBehaviour
     [SerializeField] private Button exportPdfReportButton;
 
     private NormalizedSessionData selectedSessionData;
+    private List<NormalizedSessionData> allSessions = new List<NormalizedSessionData>();
+    private readonly SessionListQuery sessionQuery = new SessionListQuery();
+    private int fetchRevision;
 
-    private void OnEnable()
+    private void Awake() => filterMenu?.Initialize(sessionQuery, false, RefreshHistoryList);
+
+    private void OnEnable() => FetchUserSessionHistory();
+
+    private void OnDisable()
     {
-        // Fetch history when history panel opens/activates
-        FetchUserSessionHistory();
+        fetchRevision++;
+        filterMenu?.Close();
     }
 
     private void Start()
@@ -57,22 +66,25 @@ public class SessionHistoryController : MonoBehaviour
         if (selectedSessionDetailsText != null)
             selectedSessionDetailsText.text = "<color=#94A3B8><i>Loading session details...</i></color>";
 
-        // 2. Clear previous card list
-        foreach (Transform child in scrollContentTransform)
-        {
-            Destroy(child.gameObject);
-        }
+        selectedSessionData = null;
+        allSessions.Clear();
+        filterMenu?.SetSessions(allSessions);
+        ClearCards();
 
-        // 3. Fetch data asynchronously from Supabase
+        int revision = ++fetchRevision;
         StartCoroutine(supabaseManager.GetAllUserNormalizedSessions(userId, (sessions) =>
         {
+            if (revision != fetchRevision) return;
             // Hide loading indicator upon success
             if (loadingIndicator != null)
                 loadingIndicator.SetActive(false);
 
-            PopulateHistoryList(sessions);
+            allSessions = sessions ?? new List<NormalizedSessionData>();
+            filterMenu?.SetSessions(allSessions);
+            RefreshHistoryList();
         }, (error) =>
         {
+            if (revision != fetchRevision) return;
             // Hide loading indicator on error and inform user
             if (loadingIndicator != null)
                 loadingIndicator.SetActive(false);
@@ -84,9 +96,21 @@ public class SessionHistoryController : MonoBehaviour
         }));
     }
 
+    private void RefreshHistoryList() => PopulateHistoryList(sessionQuery.Apply(allSessions));
+
+    private void ClearCards()
+    {
+        foreach (Transform child in scrollContentTransform)
+        {
+            child.gameObject.SetActive(false);
+            Destroy(child.gameObject);
+        }
+    }
+
     private void PopulateHistoryList(List<NormalizedSessionData> sessions)
     {
-        if (sessions == null || sessions.Count == 0)
+        ClearCards();
+        if (sessions.Count == 0)
         {
             ClearSelectedDetails();
             return;
@@ -109,8 +133,8 @@ public class SessionHistoryController : MonoBehaviour
         Canvas.ForceUpdateCanvases();
         LayoutRebuilder.ForceRebuildLayoutImmediate(scrollContentTransform as RectTransform);
 
-        // Auto-select the most recent session
-        OnSessionCardSelected(sessions[0]);
+        if (!sessions.Contains(selectedSessionData))
+            OnSessionCardSelected(sessions[0]);
     }
 
     private void OnSessionCardSelected(NormalizedSessionData data)
@@ -123,22 +147,16 @@ public class SessionHistoryController : MonoBehaviour
                 ? data.session_id.Substring(0, 8) + "..."
                 : data.session_id;
 
-            string formattedDateTime = data.start_time;
-            if (System.DateTime.TryParse(data.start_time, out System.DateTime parsedDate))
-            {
-                formattedDateTime = parsedDate.ToString("MMM dd, yyyy · HH:mm");
-            }
-
-            string statusText = string.Equals(data.status, "Incomplete", System.StringComparison.OrdinalIgnoreCase)
-    ? "<color=#FF8A65><b>Incomplete (Ended Early)</b></color>"
-    : "<color=#81C784><b>Completed</b></color>";
+            string formattedDateTime = SessionListQuery.SessionTime(data)?.ToString("MMM dd, yyyy HH:mm") ?? data.start_time;
+            string status = SessionListQuery.StatusName(data);
 
             selectedSessionDetailsText.text =
                 $"<color=#94A3B8>Session ID :</color> <color=#FFFFFF><b>{shortSessionId}</b></color>\n" +
                 $"<color=#94A3B8>Date & Time :</color> <color=#FFFFFF><b>{formattedDateTime}</b></color>\n" +
                 $"<color=#94A3B8>Topic / Activity :</color> <color=#4FC3F7><b>{data.scenario_topic}</b></color>\n" +
                 $"<color=#94A3B8>Difficulty Level :</color> <color=#FFFFFF><b>{data.difficulty_level}</b></color>\n" +
-                $"<color=#94A3B8>Session Length :</color> <color=#81C784><b>{data.duration_seconds:F0} seconds</b></color>";
+                $"<color=#94A3B8>Session Length :</color> <color=#81C784><b>{data.duration_seconds:F0} seconds</b></color>\n" +
+                $"<color=#94A3B8>Status :</color> <b>{status}</b>";
         }
     }
 
@@ -149,7 +167,7 @@ public class SessionHistoryController : MonoBehaviour
         {
             selectedSessionDetailsText.text =
                 "<b>SELECTED SESSION DETAILS</b>\n\n" +
-                "<i>No historical session records found.</i>";
+                (allSessions.Count == 0 ? "<i>No historical session records found.</i>" : "<i>No sessions match your filters.</i>");
         }
     }
 

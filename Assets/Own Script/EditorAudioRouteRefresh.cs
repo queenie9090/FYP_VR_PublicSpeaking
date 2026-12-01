@@ -44,6 +44,11 @@ internal static class EditorAudioRouteRefresh
     public static bool TryRefresh(string reason)
     {
         if (!Application.isPlaying) return false;
+        if (WindowsMicrophoneCapture.DriverInUse)
+        {
+            Debug.LogWarning($"[EditorAudioRoute] Skipped audio refresh ({reason}): Windows microphone capture is active or changing devices.");
+            return false;
+        }
         foreach (string device in Microphone.devices)
         {
             if (!Microphone.IsRecording(device)) continue;

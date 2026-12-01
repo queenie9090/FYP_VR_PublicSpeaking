@@ -1034,7 +1034,6 @@ MonoBehaviour:
   pauseButton: {fileID: 1581197107}
   resumeButton: {fileID: 938295956}
   mainMenuButton: {fileID: 524953125}
-  interactionManager: {fileID: 237275932}
   audioRecorder: {fileID: 237275926}
   mainMenuSceneName: MainMenu
 --- !u!1 &108082023
@@ -2672,7 +2671,7 @@ MonoBehaviour:
   m_GameObject: {fileID: 0}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 01f69dc1cb084aa42b2f2f8cd87bc770, type: 3}
+  m_Script: {fileID: 11500000, guid: 80f79da83fdd4a46979ed57ffa84da7d, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
 --- !u!114 &151186629 stripped
@@ -4018,6 +4017,8 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: ec57dbc89656e2a418e4bb7f3e5ac030, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::InteractionManager
+  teleportAnchorGroup: {fileID: 1471610182}
+  additionalTeleportTargets: []
   openAIManager: {fileID: 237275931}
   audioRecorder: {fileID: 237275926}
   uiManager: {fileID: 237275924}
@@ -23904,8 +23905,11 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::NPCFaceZoom
   interactionManager: {fileID: 237275932}
   panelDistance: 1.3
+  panelOpeningHeight: 0
   faceDistance: 0.84
   framingHeightOffset: 0
+  portraitCameraLift: 0
+  portraitYaw: 0
   fieldOfView: 32
   boneFramedNpcs: []
 --- !u!114 &1988000004
@@ -24383,7 +24387,7 @@ MonoBehaviour:
   m_OnCullStateChanged:
     m_PersistentCalls:
       m_Calls: []
-  m_text: Hand GEstures
+  m_text: Hand Gestures
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: f8802cdf5316acb45b71a160083153ee, type: 2}
   m_sharedMaterial: {fileID: -6269700506862428983, guid: f8802cdf5316acb45b71a160083153ee, type: 2}
