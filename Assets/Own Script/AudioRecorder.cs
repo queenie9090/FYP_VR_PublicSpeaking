@@ -254,6 +254,7 @@ public class AudioRecorder : MonoBehaviour
         bool hasDetectedSpeech = false;
 
         float silenceTimer = 0.0f;
+        float pauseDuration = 0.0f;
         float totalRecordingTimer = 0.0f;
         float[] sampleBuffer = new float[VoiceWindowFrames * recordedCapture.Channels];
         int lastAdvancingPosition = readyPosition;
@@ -302,11 +303,24 @@ public class AudioRecorder : MonoBehaviour
                 float sum = 0f;
                 for (int i = 0; i < sampleBuffer.Length; i++) sum += Mathf.Abs(sampleBuffer[i]);
                 bool heardVoice = sum / sampleBuffer.Length > effectiveThreshold;
-                silenceTimer = heardVoice ? 0f : silenceTimer + 0.1f;
-                if (heardVoice && !hasDetectedSpeech)
+                if (heardVoice)
                 {
-                    hasDetectedSpeech = true;
-                    firstSpeechTime = Time.time;
+                    if (hasDetectedSpeech)
+                    {
+                        // A pause belongs to the answer only when speech resumes after it.
+                        pauseDuration += silenceTimer;
+                    }
+                    else
+                    {
+                        hasDetectedSpeech = true;
+                        firstSpeechTime = Time.time;
+                    }
+
+                    silenceTimer = 0f;
+                }
+                else
+                {
+                    silenceTimer += 0.1f;
                 }
             }
 
@@ -352,6 +366,7 @@ public class AudioRecorder : MonoBehaviour
         float initialSilenceDuration = hasDetectedSpeech
             ? Mathf.Max(0f, firstSpeechTime - recordStartTime)
             : (endTime - recordStartTime);
+        float reportedSilenceDuration = initialSilenceDuration + pauseDuration;
         float speechDuration = hasDetectedSpeech
             ? Mathf.Max(0f, endTime - firstSpeechTime)
             : 0f;
@@ -404,7 +419,11 @@ public class AudioRecorder : MonoBehaviour
         }
         byte[] wavBytes = conversion.Result;
         Debug.Log($"[VoicePerf] audio conversion ms={conversionTimer.Elapsed.TotalMilliseconds:F1} bytes={wavBytes.Length} frame={Time.frameCount}");
-        onRecordingComplete?.Invoke(wavBytes, speechDuration, initialSilenceDuration);
+        float finalSilenceDuration = hasDetectedSpeech ? silenceTimer : 0f;
+        Debug.Log($"[SilenceTiming] Recording attempt (voice detected: {hasDetectedSpeech}) | " +
+                  $"Before speaking: {initialSilenceDuration:F3}s | Pauses while speaking: {pauseDuration:F3}s | " +
+                  $"Final silence (excluded): {finalSilenceDuration:F3}s | Counted silence: {reportedSilenceDuration:F3}s");
+        onRecordingComplete?.Invoke(wavBytes, speechDuration, reportedSilenceDuration);
     }
 
     private static bool TryGetVoiceWindowStart(int turnStart, int position, int clipFrames, out int offset)
