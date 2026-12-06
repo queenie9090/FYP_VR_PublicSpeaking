@@ -7,6 +7,8 @@ using UnityEngine.UI;
 using UnityEngine.SceneManagement;
 using TMPro;
 using UnityEngine.XR.Management;
+using UnityEngine.XR.Interaction.Toolkit;
+using UnityEngine.XR.Interaction.Toolkit.Interactables;
 using UnityEngine.XR.Interaction.Toolkit.Locomotion.Teleportation;
 
 public class InteractionManager : MonoBehaviour
@@ -24,6 +26,9 @@ public class InteractionManager : MonoBehaviour
     [Header("Session Teleportation")]
     [SerializeField] private GameObject teleportAnchorGroup;
     [SerializeField] private BaseTeleportationInteractable[] additionalTeleportTargets = Array.Empty<BaseTeleportationInteractable>();
+
+    [Header("Session Grabbing")]
+    [SerializeField] private bool lockGrabsOnSessionStart;
 
     [Header("Extracted Helper Components")]
     private SessionResultSaver resultSaver;
@@ -72,6 +77,7 @@ public class InteractionManager : MonoBehaviour
     private List<DialogueTurn> conversationHistory = new List<DialogueTurn>();
     private bool isSessionActive = false;
     private bool sessionLocomotionLocked;
+    private XRInteractionManager[] sessionGrabManagers;
     private bool sceneComponentsReady;
     private bool speechRecoveryPending;
     private bool isSavingSession = false;
@@ -98,6 +104,12 @@ public class InteractionManager : MonoBehaviour
     {
         if (startSessionButton != null)
             startSessionButton.onClick.RemoveListener(OnUserConfirmedStart);
+
+        if (sessionGrabManagers != null)
+        {
+            foreach (var manager in sessionGrabManagers)
+                if (manager != null) manager.interactableRegistered -= OnSessionGrabRegistered;
+        }
     }
 
     private void Start()
@@ -206,6 +218,43 @@ public class InteractionManager : MonoBehaviour
         }
     }
 
+    private void LockSessionGrabs()
+    {
+        if (!lockGrabsOnSessionStart || sessionGrabManagers != null) return;
+
+        sessionGrabManagers = FindObjectsByType<XRInteractionManager>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+        foreach (var manager in sessionGrabManagers)
+            manager.interactableRegistered += OnSessionGrabRegistered;
+
+        foreach (var root in gameObject.scene.GetRootGameObjects())
+        {
+            foreach (var grab in root.GetComponentsInChildren<XRGrabInteractable>(true))
+                DisableSessionGrab(grab);
+        }
+    }
+
+    private void OnSessionGrabRegistered(InteractableRegisteredEventArgs args)
+    {
+        // Covers runtime-created interactables, including the NPC face viewer.
+        if (args.interactableObject is XRGrabInteractable grab && grab.gameObject.scene == gameObject.scene)
+            DisableSessionGrab(grab);
+    }
+
+    private static void DisableSessionGrab(XRGrabInteractable grab)
+    {
+        if (grab == null || !grab.enabled) return;
+
+        bool wasHeld = grab.isSelected;
+        grab.enabled = false; // XRI cancels the selection and restores the Rigidbody's drop settings.
+
+        // Clear momentum carried by a held prop at the transition. Ordinary physics can continue.
+        if (wasHeld && grab != null && grab.TryGetComponent<Rigidbody>(out var body) && !body.isKinematic)
+        {
+            body.linearVelocity = Vector3.zero;
+            body.angularVelocity = Vector3.zero;
+        }
+    }
+
     private void InitScenarioConfig()
     {
         string currentSceneName = SceneManager.GetActiveScene().name;
@@ -281,6 +330,8 @@ public class InteractionManager : MonoBehaviour
 
         if (startConfigPanel != null)
             startConfigPanel.SetActive(false);
+
+        LockSessionGrabs();
 
         // 1. Snap player into position FIRST while offsets and transforms are clear
         if (playerSeating != null)
