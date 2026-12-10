@@ -266,6 +266,7 @@ public class SessionResultSaver : MonoBehaviour
 
         if (!ReferenceEquals(supabaseManager, null))
         {
+            Debug.Log($"[SilenceTiming] Session total sent to save: {totalSilenceTimeSeconds:F3}s | Dashboard display: {totalSilenceTimeSeconds:F1}s");
             yield return supabaseManager.SaveSessionNormalized(
                 userId: activeUserId,
                 scenarioType: currentScenario,

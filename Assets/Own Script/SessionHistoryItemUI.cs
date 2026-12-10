@@ -18,24 +18,19 @@ public class SessionHistoryItemUI : MonoBehaviour
         onSelectedCallback = onClickAction;
 
         if (titleText != null)
-            titleText.text = $"<color=#38BDF8>[{index}] {data.scenario_type.ToUpper()}</color>";
+            titleText.text = $"<color=#38BDF8>[{index}] {SessionListQuery.ScenarioName(data).ToUpperInvariant()}</color>";
 
         if (detailsText != null)
             detailsText.text = $"<color=#94A3B8>Topic:</color> {data.scenario_topic}";
 
         if (metaText != null)
         {
-            string cardDate = data.start_time;
-            if (System.DateTime.TryParse(data.start_time, out System.DateTime parsedDate))
-            {
-                cardDate = parsedDate.ToString("yyyy-MM-dd HH:mm");
-            }
+            string cardDate = SessionListQuery.SessionTime(data)?.ToString("yyyy-MM-dd HH:mm") ?? data.start_time;
+            string status = SessionListQuery.StatusName(data);
+            string statusColor = status == "Completed" ? "#81C784" : "#FF8A65";
 
-            string statusTag = string.Equals(data.status, "Incomplete", System.StringComparison.OrdinalIgnoreCase)
-        ? "<color=#FF8A65>[Incomplete]</color>"
-        : "<color=#81C784>[Completed]</color>";
-
-            metaText.text = $"<color=#94A3B8>Date:</color> {cardDate}\n<color=#94A3B8>Mode:</color> {data.input_mode_used}";
+            metaText.text = $"<color=#94A3B8>Date:</color> {cardDate}  <color={statusColor}>[{status}]</color>\n" +
+                            $"<color=#94A3B8>Mode:</color> {data.input_mode_used}";
         }
 
         if (cardButton != null)

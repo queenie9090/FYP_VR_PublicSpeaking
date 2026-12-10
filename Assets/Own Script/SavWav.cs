@@ -40,7 +40,26 @@ public static class SavWav
     // This method only accesses managed data and can run on a worker thread.
     internal static byte[] EncodePcm16(float[] samples, int channels, int frequency)
     {
-        int dataSize = checked(samples.Length * 2);
+        byte[] wav = CreatePcm16File(samples.Length, channels, frequency);
+        for (int i = 0; i < samples.Length; i++)
+        {
+            short value = (short)(samples[i] * 32767);
+            Write16(wav, HeaderSize + i * 2, value);
+        }
+        return wav;
+    }
+
+    internal static byte[] EncodeMonoPcm16(short[] samples, int frequency)
+    {
+        byte[] wav = CreatePcm16File(samples.Length, 1, frequency);
+        for (int i = 0; i < samples.Length; i++)
+            Write16(wav, HeaderSize + i * 2, samples[i]);
+        return wav;
+    }
+
+    private static byte[] CreatePcm16File(int sampleCount, int channels, int frequency)
+    {
+        int dataSize = checked(sampleCount * 2);
         byte[] wav = new byte[checked(HeaderSize + dataSize)];
         wav[0] = (byte)'R'; wav[1] = (byte)'I'; wav[2] = (byte)'F'; wav[3] = (byte)'F';
         Write32(wav, 4, wav.Length - 8);
@@ -56,11 +75,6 @@ public static class SavWav
         wav[36] = (byte)'d'; wav[37] = (byte)'a'; wav[38] = (byte)'t'; wav[39] = (byte)'a';
         Write32(wav, 40, dataSize);
 
-        for (int i = 0; i < samples.Length; i++)
-        {
-            short value = (short)(samples[i] * 32767);
-            Write16(wav, HeaderSize + i * 2, value);
-        }
         return wav;
     }
 

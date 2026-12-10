@@ -13,6 +13,7 @@ public class EducatorDashboardController : MonoBehaviour
     [SerializeField] private Transform cohortTableContent; // Viewport/Content RectTransform
     [SerializeField] private GameObject cohortRowPrefab;   // Prefab with EducatorCohortRowUI
     [SerializeField] private TMP_InputField searchInputField;
+    [SerializeField] private SessionListFilterMenu filterMenu;
 
     [Header("Selected Record Inspector")]
     [SerializeField] private TMP_Text selectedRecordDetailsText; // Left side: Sensor metrics
@@ -29,6 +30,7 @@ public class EducatorDashboardController : MonoBehaviour
 
     private List<NormalizedSessionData> allCohortSessions = new List<NormalizedSessionData>();
     private NormalizedSessionData currentlyInspectedSession;
+    private readonly SessionListQuery sessionQuery = new SessionListQuery();
 
     private void Start()
     {
@@ -41,7 +43,9 @@ public class EducatorDashboardController : MonoBehaviour
         }
 
         if (searchInputField != null)
-            searchInputField.onValueChanged.AddListener(FilterCohortTable);
+            searchInputField.onValueChanged.AddListener(OnSearchChanged);
+
+        filterMenu?.Initialize(sessionQuery, true, RefreshCohortTable);
 
         if (exportPdfButton != null)
             exportPdfButton.onClick.AddListener(OnExportPdfClicked);
@@ -56,6 +60,11 @@ public class EducatorDashboardController : MonoBehaviour
         FetchAllParticipantData();
     }
 
+    private void OnDestroy()
+    {
+        if (searchInputField != null) searchInputField.onValueChanged.RemoveListener(OnSearchChanged);
+    }
+
     private void FetchAllParticipantData()
     {
         if (supabaseManager == null)
@@ -66,8 +75,9 @@ public class EducatorDashboardController : MonoBehaviour
 
         StartCoroutine(supabaseManager.GetAllCohortNormalizedSessions((sessions) =>
         {
-            allCohortSessions = sessions;
-            PopulateCohortTable(allCohortSessions);
+            allCohortSessions = sessions ?? new List<NormalizedSessionData>();
+            filterMenu?.SetSessions(allCohortSessions);
+            RefreshCohortTable();
         }, (error) =>
         {
             Debug.LogError($"[EducatorDashboard] Error fetching cohort data: {error}");
@@ -78,18 +88,20 @@ public class EducatorDashboardController : MonoBehaviour
 
     private void PopulateCohortTable(List<NormalizedSessionData> sessions)
     {
-        currentlyInspectedSession = null;
-        UpdateExportButtons(null);
-        if (sessions != null) sessions = sessions.FindAll(session => session != null);
         foreach (Transform child in cohortTableContent)
         {
+            child.gameObject.SetActive(false);
             Destroy(child.gameObject);
         }
 
-        if (sessions == null || sessions.Count == 0)
+        if (sessions.Count == 0)
         {
+            currentlyInspectedSession = null;
+            UpdateExportButtons(null);
             if (selectedRecordDetailsText != null)
-                selectedRecordDetailsText.text = "<b>PARTICIPANT PERFORMANCE DETAILS</b>\n\n<i>No cohort session records found.</i>";
+                selectedRecordDetailsText.text = allCohortSessions.Count == 0
+                    ? "<b>PARTICIPANT PERFORMANCE DETAILS</b>\n\n<i>No cohort session records found.</i>"
+                    : "<i>No sessions match your search and filters.</i>";
 
             if (aiFeedbackText != null)
                 aiFeedbackText.text = "<i>No feedback available.</i>";
@@ -114,26 +126,15 @@ public class EducatorDashboardController : MonoBehaviour
             LayoutRebuilder.ForceRebuildLayoutImmediate(contentRect);
         }
 
-        // Auto-select the first record
-        OnParticipantSelectedForInspection(sessions[0]);
+        if (!sessions.Contains(currentlyInspectedSession))
+            OnParticipantSelectedForInspection(sessions[0]);
     }
 
-    private void FilterCohortTable(string searchQuery)
+    private void OnSearchChanged(string _) => RefreshCohortTable();
+
+    private void RefreshCohortTable()
     {
-        if (string.IsNullOrEmpty(searchQuery))
-        {
-            PopulateCohortTable(allCohortSessions);
-            return;
-        }
-
-        string cleanQuery = searchQuery.ToLower().Trim();
-        List<NormalizedSessionData> filtered = allCohortSessions.FindAll(s => s != null &&
-            ((s.user_id != null && s.user_id.ToLower().Contains(cleanQuery)) ||
-            (s.scenario_type != null && s.scenario_type.ToLower().Contains(cleanQuery)) ||
-            (s.scenario_topic != null && s.scenario_topic.ToLower().Contains(cleanQuery)))
-        );
-
-        PopulateCohortTable(filtered);
+        PopulateCohortTable(sessionQuery.Apply(allCohortSessions, searchInputField != null ? searchInputField.text : null));
     }
 
     private void OnParticipantSelectedForInspection(NormalizedSessionData session)
@@ -142,15 +143,8 @@ public class EducatorDashboardController : MonoBehaviour
         UpdateExportButtons(session);
         if (session == null) return;
 
-        string participantShortId = !string.IsNullOrEmpty(session.user_id) && session.user_id.Length >= 6
-            ? "P_" + session.user_id.Substring(0, 6)
-            : session.user_id;
-
-        string dateStr = session.start_time;
-        if (System.DateTime.TryParse(session.start_time, out System.DateTime parsed))
-        {
-            dateStr = parsed.ToString("yyyy-MM-dd");
-        }
+        string participantShortId = SessionListQuery.ParticipantLabel(SessionListQuery.ParticipantKey(session));
+        var parsed = SessionListQuery.SessionTime(session);
 
         var metric = (session.performance_metric != null && session.performance_metric.Count > 0)
             ? session.performance_metric[0]
@@ -169,9 +163,6 @@ public class EducatorDashboardController : MonoBehaviour
         int fillers = metric != null ? metric.filler_word_count : 0;
         string paceEvaluation = wpm < 110 ? "Slow" : (wpm <= 160 ? "Optimal Pace" : "Fast");
 
-        string statusText = string.Equals(session.status, "Incomplete", System.StringComparison.OrdinalIgnoreCase)
-    ? "<color=#FF8A65>Incomplete (Ended Early)</color>"
-    : "<color=#81C784>Completed</color>";
         // 1. Render Left Panel: Sensor Details
         if (selectedRecordDetailsText != null)
         {

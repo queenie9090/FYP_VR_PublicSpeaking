@@ -11,7 +11,6 @@ public class PauseManager : MonoBehaviour
     [SerializeField] private Button mainMenuButton;
 
     [Header("Dependencies")]
-    [SerializeField] private InteractionManager interactionManager;
     [SerializeField] private AudioRecorder audioRecorder;
 
     [Header("Navigation")]
@@ -60,12 +59,6 @@ public class PauseManager : MonoBehaviour
             AudioListener.pause = true;
         }
 
-        // 4. Enable locomotion so player can adjust position/height while paused
-        if (interactionManager != null)
-        {
-            interactionManager.SetLocomotionEnabled(true);
-        }
-
         Debug.Log("[PauseManager] Session Paused.");
     }
 
@@ -83,12 +76,6 @@ public class PauseManager : MonoBehaviour
 
         // 3. Unpause audio engine
         AudioListener.pause = false;
-
-        // 4. Lock locomotion back if session is active
-        if (interactionManager != null)
-        {
-            interactionManager.SetLocomotionEnabled(false);
-        }
 
         Debug.Log("[PauseManager] Session Resumed.");
     }

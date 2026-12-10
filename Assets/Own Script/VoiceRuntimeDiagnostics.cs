@@ -119,7 +119,7 @@ public sealed class VoiceRuntimeDiagnostics : MonoBehaviour
             }
             if (capturing)
             {
-                int position = VoiceMicTrace.Position(active);
+                int position = recorder.MicrophonePosition;
                 if (active == lastActive && position == lastPosition)
                     Debug.LogWarning($"[VoiceDiag] Capture position did not advance: device='{active}', position={position}. Check permission, route and driver; a looping buffer can also wrap.");
                 lastPosition = position;

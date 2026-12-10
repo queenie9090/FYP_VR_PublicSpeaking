@@ -7,6 +7,9 @@ using UnityEngine.UI;
 using UnityEngine.SceneManagement;
 using TMPro;
 using UnityEngine.XR.Management;
+using UnityEngine.XR.Interaction.Toolkit;
+using UnityEngine.XR.Interaction.Toolkit.Interactables;
+using UnityEngine.XR.Interaction.Toolkit.Locomotion.Teleportation;
 
 public class InteractionManager : MonoBehaviour
 {
@@ -19,6 +22,13 @@ public class InteractionManager : MonoBehaviour
     [SerializeField] private GestureTracker gestureTracker;
     [SerializeField] private ObjectiveManager objectiveManager;
     [SerializeField] private HintUIController hintUIController;
+
+    [Header("Session Teleportation")]
+    [SerializeField] private GameObject teleportAnchorGroup;
+    [SerializeField] private BaseTeleportationInteractable[] additionalTeleportTargets = Array.Empty<BaseTeleportationInteractable>();
+
+    [Header("Session Grabbing")]
+    [SerializeField] private bool lockGrabsOnSessionStart;
 
     [Header("Extracted Helper Components")]
     private SessionResultSaver resultSaver;
@@ -66,6 +76,8 @@ public class InteractionManager : MonoBehaviour
     private ScenarioConfig activeConfig;
     private List<DialogueTurn> conversationHistory = new List<DialogueTurn>();
     private bool isSessionActive = false;
+    private bool sessionLocomotionLocked;
+    private XRInteractionManager[] sessionGrabManagers;
     private bool sceneComponentsReady;
     private bool speechRecoveryPending;
     private bool isSavingSession = false;
@@ -92,6 +104,12 @@ public class InteractionManager : MonoBehaviour
     {
         if (startSessionButton != null)
             startSessionButton.onClick.RemoveListener(OnUserConfirmedStart);
+
+        if (sessionGrabManagers != null)
+        {
+            foreach (var manager in sessionGrabManagers)
+                if (manager != null) manager.interactableRegistered -= OnSessionGrabRegistered;
+        }
     }
 
     private void Start()
@@ -180,7 +198,61 @@ public class InteractionManager : MonoBehaviour
         if (locomotionController == null)
             locomotionController = GetComponent<LocomotionController>() ?? gameObject.AddComponent<LocomotionController>();
 
-        locomotionController.SetLocomotionEnabled(enabled);
+        locomotionController.SetLocomotionEnabled(enabled && !sessionLocomotionLocked);
+    }
+
+    private void SetSessionLocomotionLocked(bool locked)
+    {
+        if (sessionLocomotionLocked == locked) return;
+
+        sessionLocomotionLocked = locked;
+        SetLocomotionEnabled(!locked);
+
+        if (teleportAnchorGroup != null)
+            teleportAnchorGroup.SetActive(!locked);
+
+        foreach (var target in additionalTeleportTargets)
+        {
+            if (target != null)
+                target.enabled = !locked;
+        }
+    }
+
+    private void LockSessionGrabs()
+    {
+        if (!lockGrabsOnSessionStart || sessionGrabManagers != null) return;
+
+        sessionGrabManagers = FindObjectsByType<XRInteractionManager>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+        foreach (var manager in sessionGrabManagers)
+            manager.interactableRegistered += OnSessionGrabRegistered;
+
+        foreach (var root in gameObject.scene.GetRootGameObjects())
+        {
+            foreach (var grab in root.GetComponentsInChildren<XRGrabInteractable>(true))
+                DisableSessionGrab(grab);
+        }
+    }
+
+    private void OnSessionGrabRegistered(InteractableRegisteredEventArgs args)
+    {
+        // Covers runtime-created interactables, including the NPC face viewer.
+        if (args.interactableObject is XRGrabInteractable grab && grab.gameObject.scene == gameObject.scene)
+            DisableSessionGrab(grab);
+    }
+
+    private static void DisableSessionGrab(XRGrabInteractable grab)
+    {
+        if (grab == null || !grab.enabled) return;
+
+        bool wasHeld = grab.isSelected;
+        grab.enabled = false; // XRI cancels the selection and restores the Rigidbody's drop settings.
+
+        // Clear momentum carried by a held prop at the transition. Ordinary physics can continue.
+        if (wasHeld && grab != null && grab.TryGetComponent<Rigidbody>(out var body) && !body.isKinematic)
+        {
+            body.linearVelocity = Vector3.zero;
+            body.angularVelocity = Vector3.zero;
+        }
     }
 
     private void InitScenarioConfig()
@@ -259,12 +331,14 @@ public class InteractionManager : MonoBehaviour
         if (startConfigPanel != null)
             startConfigPanel.SetActive(false);
 
+        LockSessionGrabs();
+
         // 1. Snap player into position FIRST while offsets and transforms are clear
         if (playerSeating != null)
             playerSeating.SnapPlayerToChair();
 
         // 2. Disable locomotion SECOND so player cannot walk out of the chair
-        SetLocomotionEnabled(false);
+        SetSessionLocomotionLocked(true);
 
         if (initiationCoroutine != null) StopCoroutine(initiationCoroutine);
         initiationCoroutine = StartCoroutine(HandsFreeSessionInitiationRoutine());
@@ -321,7 +395,6 @@ public class InteractionManager : MonoBehaviour
         conversationHistory.Clear();
         if (uiManager != null) uiManager.RenderDialogue(conversationHistory);
 
-        SetLocomotionEnabled(false);
         ArmTransitDetector transitDetector = FindObjectOfType<ArmTransitDetector>();
         Debug.Log($"[DEBUG] transitDetector found: {transitDetector != null}");
         if (transitDetector != null)
@@ -733,8 +806,6 @@ public class InteractionManager : MonoBehaviour
             activeSpeechLoopCoroutine = null;
         }
 
-        SetLocomotionEnabled(true);
-
         if (initiationCoroutine != null)
         {
             StopCoroutine(initiationCoroutine);
@@ -868,8 +939,6 @@ public class InteractionManager : MonoBehaviour
         if (SceneManager.GetActiveScene().name == "TutorialScene")
             NPCEmotionSessionManager.Instance?.FinishBodyEventCollection();
 
-        SetLocomotionEnabled(true);
-
         if (uiManager != null)
         {
             uiManager.HideTurnCounter();
@@ -904,6 +973,8 @@ public class InteractionManager : MonoBehaviour
         {
             objectiveManager.EnableExitWaypointOnly();
         }
+
+        SetSessionLocomotionLocked(false);
 
         bool isTutorial = UserSession.IsRunningTutorial;
 

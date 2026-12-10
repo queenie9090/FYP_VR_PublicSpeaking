@@ -10,14 +10,12 @@ public class MicrophoneVolumeMeter : MonoBehaviour
     [SerializeField] private float sensitivity = 30.0f;
     [SerializeField] private float smoothness = 15.0f;
 
-    private AudioClip activeMicClip;
-    private string activeDeviceName = null;
-    private bool isListening = false;
+    private MicrophoneCapture activeCapture;
     private float[] sampleBuffer = new float[128];
 
     private void Update()
     {
-        if (!isListening || blueFillImage == null || activeMicClip == null) return;
+        if (blueFillImage == null || activeCapture == null) return;
 
         float currentLoudness = GetMicLoudness() * sensitivity;
         blueFillImage.fillAmount = Mathf.Lerp(blueFillImage.fillAmount, Mathf.Clamp01(currentLoudness), Time.deltaTime * smoothness);
@@ -25,38 +23,26 @@ public class MicrophoneVolumeMeter : MonoBehaviour
 
     private float GetMicLoudness()
     {
-        // 1. Verify recording state and clip validity
-        if (!VoiceMicTrace.IsRecording(activeDeviceName) || activeMicClip == null) return 0.0f;
-
-        int currentMicPos = VoiceMicTrace.Position(activeDeviceName);
-
-        // 2. Safely ensure we have accumulated at least 128 samples before reading
-        if (currentMicPos < 128) return 0.0f;
-
-        int micPosition = currentMicPos - 128;
-
-        // 3. Prevent out-of-bounds offset reads on the AudioClip
-        if (micPosition < 0 || micPosition + 128 > activeMicClip.samples) return 0.0f;
-
-        // 4. Safely extract samples
-        VoiceMicTrace.ReadClip(activeMicClip, sampleBuffer, micPosition);
+        if (!activeCapture.ReadRecent(sampleBuffer)) return 0f;
 
         float sum = 0.0f;
-        for (int i = 0; i < 128; i++)
+        for (int i = 0; i < sampleBuffer.Length; i++)
         {
             sum += sampleBuffer[i] * sampleBuffer[i];
         }
 
-        return Mathf.Sqrt(sum / 128.0f);
+        return Mathf.Sqrt(sum / sampleBuffer.Length);
     }
 
-    public void EnableVolumeMeter(bool active, AudioClip clip, string deviceName = null)
+    internal void SetCapture(MicrophoneCapture capture)
     {
-        isListening = active;
-        activeMicClip = clip;
-        activeDeviceName = deviceName;
-
-        if (!active && blueFillImage != null)
+        activeCapture = capture;
+        if (capture != null)
+        {
+            int sampleCount = 128 * capture.Channels;
+            if (sampleBuffer.Length != sampleCount) sampleBuffer = new float[sampleCount];
+        }
+        else if (blueFillImage != null)
         {
             blueFillImage.fillAmount = 0.0f;
         }

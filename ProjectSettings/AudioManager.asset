@@ -17,6 +17,3 @@ AudioManager:
   m_DisableAudio: 0
   m_VirtualizeEffects: 1
   m_RequestedDSPBufferSize: 1024
-  m_AudioFoundation: 1
-  m_OutputChannelLayout: 2
-  m_OutputSamplingRate: 48000

@@ -91,11 +91,12 @@ public class HandSteering : MonoBehaviour, ITunnelingVignetteProvider
         float target = owner >= 0 ? detector.Input(owner) : 0f;
         if (owner < 0) { input = 0f; inputVelocity = 0f; }
         else if (settings.inputSmoothing <= 0f) input = target;
-        else input = Mathf.SmoothDamp(input, target, ref inputVelocity, settings.inputSmoothing);
+        else input = Mathf.SmoothDamp(input, target, ref inputVelocity, settings.inputSmoothing,
+            Mathf.Infinity, Time.unscaledDeltaTime);
         float speed = input * Mathf.Max(0f, settings.maximumDegreesPerSecond);
         if (owner >= 0 && !Mathf.Approximately(speed, 0f))
         {
-            float deltaDegrees = speed * Time.deltaTime;
+            float deltaDegrees = speed * Time.unscaledDeltaTime;
             origin.RotateAroundCameraUsingOriginUp(deltaDegrees);
 
             if (!steeringGestureReported)

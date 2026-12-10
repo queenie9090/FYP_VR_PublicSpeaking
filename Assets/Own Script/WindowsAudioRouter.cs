@@ -14,9 +14,9 @@ public static class WindowsAudioRouter
     static bool probeWarningLogged;
 
     [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")]
-    class MMDeviceEnumerator { }
+    internal class MMDeviceEnumerator { }
     [ComImport, Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    interface IMMDeviceEnumerator
+    internal interface IMMDeviceEnumerator
     {
         [PreserveSig] int EnumAudioEndpoints(int flow, int mask, out IMMDeviceCollection devices);
         [PreserveSig] int GetDefaultAudioEndpoint(int flow, int role, out IMMDevice device);
@@ -25,13 +25,13 @@ public static class WindowsAudioRouter
         [PreserveSig] int UnregisterEndpointNotificationCallback(IntPtr client);
     }
     [ComImport, Guid("0BD7A1BE-7A1A-44DB-8397-CC5392387B5E"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    interface IMMDeviceCollection
+    internal interface IMMDeviceCollection
     {
         [PreserveSig] int GetCount(out uint count);
         [PreserveSig] int Item(uint index, out IMMDevice device);
     }
     [ComImport, Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    interface IMMDevice
+    internal interface IMMDevice
     {
         [PreserveSig] int Activate(ref Guid iid, int context, IntPtr parameters, out IntPtr instance);
         [PreserveSig] int OpenPropertyStore(int access, out IPropertyStore store);
@@ -39,7 +39,7 @@ public static class WindowsAudioRouter
         [PreserveSig] int GetState(out int state);
     }
     [ComImport, Guid("886d8eeb-8cf2-4446-8d02-cdba1dbdcf99"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    interface IPropertyStore
+    internal interface IPropertyStore
     {
         [PreserveSig] int GetCount(out uint count);
         [PreserveSig] int GetAt(uint index, out PropertyKey key);
@@ -47,8 +47,8 @@ public static class WindowsAudioRouter
         [PreserveSig] int SetValue(ref PropertyKey key, ref PropVariant value);
         [PreserveSig] int Commit();
     }
-    [StructLayout(LayoutKind.Sequential)] struct PropertyKey { public Guid fmtid; public uint pid; }
-    [StructLayout(LayoutKind.Explicit, Size = 24)] struct PropVariant
+    [StructLayout(LayoutKind.Sequential)] internal struct PropertyKey { public Guid fmtid; public uint pid; }
+    [StructLayout(LayoutKind.Explicit, Size = 24)] internal struct PropVariant
     {
         [FieldOffset(0)] public ushort type;
         [FieldOffset(8)] public IntPtr text;
@@ -74,8 +74,8 @@ public static class WindowsAudioRouter
     }
     static readonly PropertyKey FriendlyName = new PropertyKey { fmtid = new Guid("a45c254e-df1c-4efd-8020-67d146a850e0"), pid = 14 };
 
-    static void Release(object value) { if (value != null && Marshal.IsComObject(value)) Marshal.ReleaseComObject(value); }
-    static void Check(int hr, string operation)
+    internal static void Release(object value) { if (value != null && Marshal.IsComObject(value)) Marshal.ReleaseComObject(value); }
+    internal static void Check(int hr, string operation)
     {
         if (hr < 0) throw new COMException(operation + " failed", hr);
     }
@@ -104,7 +104,7 @@ public static class WindowsAudioRouter
         finally { Release(device); }
     }
 
-    static string Name(IMMDevice device)
+    internal static string Name(IMMDevice device)
     {
         IPropertyStore store = null;
         try

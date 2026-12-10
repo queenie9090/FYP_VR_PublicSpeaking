@@ -48,13 +48,12 @@ public class SpeechInteractionController : MonoBehaviour
         int maxAttempts = Mathf.Max(1, maxSilentAttempts);
         float totalSpeechDuration = 0f;
         float totalSilenceDuration = 0f;
+        bool captureRetried = false;
 
         for (int attempt = 1; attempt <= maxAttempts; attempt++)
         {
             if (requestVersion != captureRequestVersion || (shouldCancel != null && shouldCancel()))
                 yield break;
-
-            onListeningAttemptStarted?.Invoke();
 
             string statusPrefix = attempt switch
             {
@@ -62,9 +61,6 @@ public class SpeechInteractionController : MonoBehaviour
                 _ when attempt < maxAttempts => $"Re-listening ({attempt}/{maxAttempts}) — please speak clearly",
                 _ => $"Final attempt ({attempt}/{maxAttempts}) — please speak louder"
             };
-
-            if (uiManager != null)
-                uiManager.SetStatus(attempt == 1 ? "Listening..." : $"{statusPrefix}...");
 
             byte[] wavBytes = null;
             float speechDuration = 0f, silenceDuration = 0f;
@@ -82,6 +78,16 @@ public class SpeechInteractionController : MonoBehaviour
                     int remainingSec = Mathf.CeilToInt(maxSec - currentSec);
                     if (uiManager != null)
                         uiManager.SetStatus($"{statusPrefix}... {remainingSec}s remaining");
+                },
+                onReady: () => {
+                    if (requestVersion != captureRequestVersion || (shouldCancel != null && shouldCancel())) return;
+                    onListeningAttemptStarted?.Invoke();
+                    if (uiManager != null)
+                        uiManager.SetStatus(attempt == 1 ? "Listening..." : $"{statusPrefix}...");
+                },
+                onPreparing: () => {
+                    if (requestVersion != captureRequestVersion || (shouldCancel != null && shouldCancel())) return;
+                    if (uiManager != null) uiManager.SetStatus("Preparing microphone...");
                 }
             ));
 
@@ -98,12 +104,14 @@ public class SpeechInteractionController : MonoBehaviour
 
             if (wavBytes == null || wavBytes.Length == 0)
             {
-                if (attempt < maxAttempts)
+                if (!captureRetried)
                 {
-                    Debug.LogWarning($"[SpeechInteractionController] Capture failed on attempt {attempt}; reopening the microphone.");
+                    captureRetried = true;
+                    Debug.LogWarning("[SpeechInteractionController] Capture failed; reopening the microphone once.");
                     audioRecorder.StopRecording();
                     if (uiManager != null) uiManager.SetStatus("Microphone interrupted. Trying again...");
                     yield return new WaitForSecondsRealtime(retryPauseSeconds);
+                    attempt--; // A device failure does not consume a speech attempt.
                     continue;
                 }
                 LastCaptureError = "Microphone unavailable. Check the microphone connection.";
