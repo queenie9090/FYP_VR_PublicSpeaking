@@ -208,6 +208,7 @@ public class NPCFaceZoom : MonoBehaviour
         grab.colliders.Add(hit);
         grab.useDynamicAttach = true;
         grab.throwOnDetach = false;
+        interactionManager.RegisterNpcFacePanelGrab(grab);
     }
 
     private static RectTransform MakeRect(string name, Transform parent, Vector2 size, Vector2 position)
