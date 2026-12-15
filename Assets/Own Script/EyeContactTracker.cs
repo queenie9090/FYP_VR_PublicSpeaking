@@ -94,6 +94,7 @@ public class EyeContactTracker : MonoBehaviour
             if (headsetTransform != null && (targetNPCs.Count > 0 || avatarFacialCollider != null))
             {
                 Ray gazeRay = new Ray(headsetTransform.position, headsetTransform.forward);
+                //Debug.DrawRay(gazeRay.origin, gazeRay.direction * maxDistance, Color.red, samplingInterval, depthTest: false);
 
                 if (Physics.Raycast(gazeRay, out RaycastHit hitInfo, maxDistance))
                 {

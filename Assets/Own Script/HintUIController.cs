@@ -40,6 +40,8 @@ public class HintUIController : MonoBehaviour
     private int hintTriggerCount = 0;
     private bool isHintPrefetching = false;
 
+    internal GameObject HintPanelRoot => hintPanelRoot;
+
     public void ResetHintCount() => hintTriggerCount = 0;
     public int GetTotalHintCount() => hintTriggerCount;
 

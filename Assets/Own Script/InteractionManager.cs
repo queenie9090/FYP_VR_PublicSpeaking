@@ -78,6 +78,7 @@ public class InteractionManager : MonoBehaviour
     private bool isSessionActive = false;
     private bool sessionLocomotionLocked;
     private XRInteractionManager[] sessionGrabManagers;
+    private XRGrabInteractable npcFacePanelGrab;
     private bool sceneComponentsReady;
     private bool speechRecoveryPending;
     private bool isSavingSession = false;
@@ -235,14 +236,20 @@ public class InteractionManager : MonoBehaviour
 
     private void OnSessionGrabRegistered(InteractableRegisteredEventArgs args)
     {
-        // Covers runtime-created interactables, including the NPC face viewer.
         if (args.interactableObject is XRGrabInteractable grab && grab.gameObject.scene == gameObject.scene)
             DisableSessionGrab(grab);
     }
 
-    private static void DisableSessionGrab(XRGrabInteractable grab)
+    internal void RegisterNpcFacePanelGrab(XRGrabInteractable grab)
+    {
+        npcFacePanelGrab = grab;
+    }
+
+    private void DisableSessionGrab(XRGrabInteractable grab)
     {
         if (grab == null || !grab.enabled) return;
+        if (grab == npcFacePanelGrab || (hintUIController != null && grab.gameObject == hintUIController.HintPanelRoot))
+            return;
 
         bool wasHeld = grab.isSelected;
         grab.enabled = false; // XRI cancels the selection and restores the Rigidbody's drop settings.
